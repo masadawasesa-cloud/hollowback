@@ -17,13 +17,79 @@ export function createCreature(x, y) {
     fedToday: false,
     sway: 0,                 // cargo sway, lags the gait
     steamT: 0,
+    plants: null,            // planted feet, world space — the ground truth of the gait
+    downSmooth: 0,           // eased body-lower for lying down (never a pose swap)
+    headDropSmooth: 4,       // eased head height by behaviour
+    px: x, py: y,            // last position, for velocity
   };
+}
+
+const LEG_HIP_X = [-42, -2, 38];
+function legHome(c, side, idx) {
+  if (c.state === 'down') { // folded under the body for sleep
+    return { x: c.x + (LEG_HIP_X[idx] * 0.78 + (idx - 1) * 7) * c.dir, y: c.y + 40 };
+  }
+  return {
+    x: c.x + (LEG_HIP_X[idx] + (idx - 1) * 5) * c.dir + (side < 0 ? -5 * c.dir : 4 * c.dir),
+    y: c.y + 47 + (side < 0 ? -4 : 2),
+  };
+}
+function initPlants(c) {
+  c.plants = {};
+  for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
+    const h = legHome(c, side, i);
+    c.plants[side + ',' + i] = { x: h.x, y: h.y, sx: h.x, sy: h.y, tx: h.x, ty: h.y, t: 1 };
+  }
 }
 
 export function updateCreature(c, dt, player) {
   // Gait phase follows distance, so feet never slide.
   if (c.walking) c.gait += dt * (c.speed / 26);
   c.sway += ((c.walking ? Math.sin(c.gait * 2) * 0.045 : 0) - c.sway) * Math.min(1, dt * 5);
+
+  // Eased pose changes: the body sinks into rest and rises out of it, the head
+  // lowers into eating — weight is sold by things arriving a beat apart.
+  c.downSmooth += ((c.state === 'down' ? 13 : 0) - c.downSmooth) * Math.min(1, dt * 3.2);
+  const headTarget = c.headMode === 'eat' ? 22 : c.headMode === 'sleep' ? 26 : c.headMode === 'alert' ? -4 : 4;
+  c.headDropSmooth += (headTarget - c.headDropSmooth) * Math.min(1, dt * 5);
+
+  // Foot planting: a planted foot stays where it landed while the body travels
+  // over it; a leg steps only when its tripod partner group is grounded and
+  // its plant has fallen too far behind its home.
+  if (!c.plants) initPlants(c);
+  const vx = dt > 0 ? (c.x - c.px) / dt : 0;
+  const vy = dt > 0 ? (c.y - c.py) / dt : 0;
+  c.px = c.x; c.py = c.y;
+  const groupOf = (side, idx) => (idx + (side > 0 ? 0 : 1)) % 2;
+  const groupGrounded = g => {
+    for (const side of [-1, 1]) for (let i = 0; i < 3; i++)
+      if (groupOf(side, i) === g && c.plants[side + ',' + i].t < 1) return false;
+    return true;
+  };
+  for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
+    const key = side + ',' + i;
+    const pl = c.plants[key];
+    if (pl.t < 1) { // mid-step: arc to the target
+      pl.t = Math.min(1, pl.t + dt / 0.17);
+      const e = pl.t;
+      pl.x = pl.sx + (pl.tx - pl.sx) * e;
+      pl.y = pl.sy + (pl.ty - pl.sy) * e;
+      pl.lift = Math.sin(e * Math.PI) * 11;
+      continue;
+    }
+    pl.lift = 0;
+    const home = legHome(c, side, i);
+    const tooFar = Math.hypot(pl.x - home.x, pl.y - home.y) > (c.walking ? 30 : 12);
+    if (tooFar && groupGrounded(1 - groupOf(side, i))) {
+      pl.sx = pl.x; pl.sy = pl.y;
+      pl.tx = home.x + vx * 0.34; pl.ty = home.y + vy * 0.34;
+      pl.t = 0;
+    } else if (!c.walking) {
+      // At rest the feet settle home gently — no skating, just small shifts.
+      pl.x += (home.x - pl.x) * Math.min(1, dt * 4);
+      pl.y += (home.y - pl.y) * Math.min(1, dt * 4);
+    }
+  }
 
   // Head behaviour timers.
   if (c.headT > 0) {
@@ -40,33 +106,22 @@ export function updateCreature(c, dt, player) {
   c.steamT -= dt;
 }
 
-// One leg: hip offset along the body, phase offset in the gait cycle.
-// Tripod gait: legs 0,2 on the near side and leg 1 far move together, and vice versa.
-function legPose(c, side, idx) {
-  const phase = c.gait + (idx % 2 === 0 ? 0 : Math.PI) + (side < 0 ? Math.PI : 0);
-  const hipX = -42 + idx * 40;
-  const hipY = 16;
-  if (c.state === 'down') {
-    // Folded: feet tucked under the body, knees pointing out.
-    return { hipX, hipY, footX: hipX + (idx - 1) * 7, footY: 38, lift: 0 };
-  }
-  if (!c.walking) {
-    return { hipX, hipY, footX: hipX + (idx - 1) * 4, footY: 47, lift: 0 };
-  }
-  const s = Math.sin(phase);
-  const lift = Math.max(0, Math.sin(phase + 0.6)) * 10;
-  return { hipX, hipY, footX: hipX + s * 17, footY: 47 - lift, lift };
-}
-
-function drawLeg(ctx, c, side, idx, dark) {
-  const p = legPose(c, side, idx);
-  const kneeX = p.hipX + (p.footX - p.hipX) * 0.45 + 6;
-  const kneeY = p.hipY + (p.footY - p.hipY) * 0.5 + 5;
-  ctx.strokeStyle = dark ? '#4c443b' : '#5d5347';
-  ctx.lineWidth = 7; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(p.hipX, p.hipY); ctx.lineTo(kneeX, kneeY); ctx.lineTo(p.footX, p.footY); ctx.stroke();
-  ctx.fillStyle = dark ? '#3d362e' : '#4a4238';
-  ctx.beginPath(); ctx.ellipse(p.footX + 2, p.footY + 1, 7, 3.4, 0, 0, Math.PI * 2); ctx.fill();
+// One leg, drawn from its PLANTED foot: the foot is a world fact, the hip
+// rides the body — so the body visibly travels over feet that hold the ground.
+function drawLeg(ctx, c, side, idx, dark, hipLift) {
+  if (!c.plants) initPlants(c);
+  const pl = c.plants[side + ',' + idx];
+  const hipX = LEG_HIP_X[idx];
+  const hipY = 16 + hipLift;
+  const footX = (pl.x - c.x) * c.dir;
+  const footY = (pl.y - c.y) - (pl.lift || 0);
+  const kneeX = hipX + (footX - hipX) * 0.45 + 6;
+  const kneeY = hipY + (footY - hipY) * 0.5 + 5;
+  ctx.strokeStyle = dark ? '#463e34' : '#5d5347';
+  ctx.lineWidth = side < 0 ? 6.4 : 7.4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(kneeX, kneeY); ctx.lineTo(footX, footY); ctx.stroke();
+  ctx.fillStyle = dark ? '#38312a' : '#4a4238';
+  ctx.beginPath(); ctx.ellipse(footX + 2, footY + 1, 7, 3.4, 0, 0, Math.PI * 2); ctx.fill();
 }
 
 function roundRect(ctx, x, y, w, h, r) {
@@ -145,7 +200,7 @@ function drawModules(ctx, c, modules) {
 export function drawCreature(ctx, c, modules) {
   const breathe = c.state === 'down' ? Math.sin(performance.now() / 900) * 0.02 : Math.sin(performance.now() / 620) * 0.012;
   const bob = c.walking ? Math.abs(Math.sin(c.gait)) * -3 : 0;
-  const downShift = c.state === 'down' ? 13 : 0;
+  const downShift = c.downSmooth;
 
   ctx.save();
   ctx.translate(c.x, c.y);
@@ -154,9 +209,11 @@ export function drawCreature(ctx, c, modules) {
   ctx.beginPath(); ctx.ellipse(0, 49, 76, 13, 0, 0, Math.PI * 2); ctx.fill();
   ctx.scale(c.dir, 1);
 
-  // Far legs (darker), then body, then near legs.
-  for (let i = 0; i < 3; i++) drawLeg(ctx, c, -1, i, true);
+  // Far legs (darker, slimmer), then body, then near legs — feet planted,
+  // hips riding the body's bob and sink.
+  for (let i = 0; i < 3; i++) drawLeg(ctx, c, -1, i, true, bob + downShift);
 
+  ctx.save();
   ctx.translate(0, bob + downShift);
   ctx.scale(1, 1 + breathe);
 
@@ -195,8 +252,8 @@ export function drawCreature(ctx, c, modules) {
 
   drawModules(ctx, c, modules);
 
-  // Neck + head. Head height by behaviour: alert high, eat/sleep low.
-  const headDrop = c.headMode === 'eat' ? 22 : c.headMode === 'sleep' ? 26 : c.headMode === 'alert' ? -4 : 4;
+  // Neck + head. Head height eases between behaviours: alert high, eat/sleep low.
+  const headDrop = c.headDropSmooth;
   const headX = 62 + c.lookX * 4;
   const headY = -8 + headDrop + (c.headMode === 'eat' ? Math.abs(Math.sin(performance.now() / 130)) * 3 : 0);
   ctx.strokeStyle = '#7a6e5d'; ctx.lineWidth = 13; ctx.lineCap = 'round';
@@ -236,6 +293,11 @@ export function drawCreature(ctx, c, modules) {
   if (c.condition < 35 && eyeOpen) {
     ctx.beginPath(); ctx.arc(headX + 2, headY - 7, 4, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
   }
+
+  ctx.restore(); // body block
+
+  // Near legs, in front of the belly, feet still planted in the world.
+  for (let i = 0; i < 3; i++) drawLeg(ctx, c, 1, i, false, bob + downShift);
 
   ctx.restore();
 

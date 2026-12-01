@@ -11,6 +11,14 @@ function base() {
   return w;
 }
 
+// Frozen frames skip the easing, so snap the eased pose values to their targets.
+function snap(w) {
+  const c = w.creature;
+  c.downSmooth = c.state === 'down' ? 13 : 0;
+  c.headDropSmooth = c.headMode === 'eat' ? 22 : c.headMode === 'sleep' ? 26 : c.headMode === 'alert' ? -4 : 4;
+  c.plants = null; // the draw pass plants the feet at their homes for this pose
+}
+
 function nearestNode(w, kind, x, y) {
   let best = null, bd = 1e9;
   for (const n of w.nodes) {
@@ -65,6 +73,7 @@ export function stageShot(name) {
     p.x = 1968; p.y = 806; p.face = 1; p.aimA = 0.2; p.hunger = 74; p.health = 92;
     w.banner = { text: 'DAY 3 — THE LAST LEG', sub: 'The Glasshouse is in sight. Keep each other alive.', t: 99 };
   }
+  snap(w);
   return w;
 }
 
@@ -79,6 +88,7 @@ export function stagePose(name) {
   if (name === 'look') { c.headMode = 'look'; c.headT = 99; c.lookX = -1; p.x = 300; }
   if (name === 'eat') { c.headMode = 'eat'; c.headT = 99; p.x = 516; p.y = 744; }
   if (name === 'down') { w.t = DAY_SECONDS + 30; c.state = 'down'; c.headMode = 'sleep'; }
+  snap(w);
   return w;
 }
 
@@ -95,6 +105,7 @@ export function exposeHooks(api) {
         player: { x: Math.round(w.player.x), y: Math.round(w.player.y), hp: Math.round(w.player.health), hunger: Math.round(w.player.hunger) },
         creature: { x: Math.round(w.creature.x), y: Math.round(w.creature.y), cond: Math.round(w.creature.condition), state: w.creature.state, head: w.creature.headMode },
         inv: w.inv, modules: w.modules, stalkers: w.stalkers.length,
+        stalkerStates: w.stalkers.map(s => s.state), frameRepaired: w.frameRepaired,
       });
     },
   };

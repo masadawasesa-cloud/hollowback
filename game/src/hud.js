@@ -4,7 +4,7 @@
 // verb, the key and the cost. If it matters, it is written on the screen.
 
 import { VIEW_W, VIEW_H } from './render.js';
-import { REST_POINTS, COSTS, phaseAt, capacity, carried, nearCreature } from './world.js';
+import { REST_POINTS, COSTS, phaseAt, capacity, carried, nearCreature, travelBlocker, headPos } from './world.js';
 
 const PHASE_LABEL = { morning: 'MORNING', midday: 'MIDDAY', dusk: 'DUSK', night: 'NIGHT' };
 const CREATURE_STATE = { rest: 'RESTING', walk: 'WALKING', down: 'SLEEPING' };
@@ -50,10 +50,20 @@ const costText = cost => Object.entries(cost).map(([k, v]) => `${v}${k[0].toUppe
 export function layoutActions(w) {
   const acts = [];
   const bw = 104, bh = 40, gap = 6;
+  const blocker = travelBlocker(w);
+  const travelSub = !blocker ? ['Orchard →', 'Ridge Foot →', 'Glasshouse →'][w.leg] || 'arrived'
+    : blocker.includes('REPAIR') ? 'needs REPAIR'
+    : blocker.includes('Canopy') ? 'needs CANOPY'
+    : blocker.includes('FEED') ? 'feed her first'
+    : blocker.includes('dark') ? 'too dark'
+    : blocker.includes('walking') ? 'walking…' : 'arrived';
+  const hp = headPos(w);
+  const atHead = Math.hypot(w.player.x - hp.x, w.player.y - hp.y) <= 95;
+  const afford = cost => Object.entries(cost).every(([k, v]) => w.inv[k] >= v);
   const rowA = [
     { id: 'eat', key: '1', label: 'EAT', sub: w.inv.cooked > 0 ? 'cooked +60' : 'food +34', ok: w.inv.food + w.inv.cooked > 0 },
-    { id: 'feed', key: '2', label: 'FEED', sub: 'food → beast', ok: w.inv.food > 0 && nearCreature(w) },
-    { id: 'travel', key: 'G', label: 'TRAVEL', sub: w.leg < 3 ? ['Orchard →', 'Ridge Foot →', 'Glasshouse →'][w.leg] : 'arrived', ok: w.leg < 3 && w.creature.state !== 'walk' },
+    { id: 'feed', key: '2', label: 'FEED', sub: atHead ? 'food → beast' : 'at her head', ok: w.inv.food > 0 && atHead },
+    { id: 'travel', key: 'G', label: 'TRAVEL', sub: travelSub, ok: !blocker && nearCreature(w, 170) },
     { id: 'cook', key: '9', label: 'COOK', sub: '1F+1W → meal', ok: w.modules.rack && w.inv.food > 0 && w.inv.wood > 0 },
     { id: 'flare', key: 'F', label: 'FLARE', sub: '1 resin', ok: w.inv.resin > 0 },
     { id: 'bandage', key: 'B', label: 'BANDAGE', sub: '1 fiber +HP', ok: w.inv.fiber > 0 },
@@ -61,14 +71,14 @@ export function layoutActions(w) {
   ];
   let x = (VIEW_W - (rowA.length * bw + (rowA.length - 1) * gap)) / 2;
   for (const a of rowA) { acts.push({ ...a, x, y: VIEW_H - bh - 10, w: bw, h: bh }); x += bw + gap; }
-  if (nearCreature(w, 170)) {
+  if (nearCreature(w, 150)) {
     const rowB = [
-      { id: 'canopy', key: '3', label: 'CANOPY', sub: costText(COSTS.canopy), ok: !w.modules.canopy },
-      { id: 'rack', key: '4', label: 'RACK', sub: costText(COSTS.rack), ok: !w.modules.rack },
-      { id: 'basket', key: '5', label: 'BASKET', sub: costText(COSTS.basket), ok: !w.modules.basket },
-      { id: 'guard', key: '6', label: 'GUARD', sub: costText(COSTS.guard), ok: !w.modules.guard },
-      { id: 'coat', key: '7', label: 'COAT', sub: costText(COSTS.coat), ok: w.modules.canopy && !w.modules.coated },
-      { id: 'repair', key: '8', label: 'REPAIR', sub: costText(COSTS.repair), ok: true },
+      { id: 'canopy', key: '3', label: 'CANOPY', sub: costText(COSTS.canopy), ok: !w.modules.canopy && afford(COSTS.canopy) },
+      { id: 'rack', key: '4', label: 'RACK', sub: costText(COSTS.rack), ok: !w.modules.rack && afford(COSTS.rack) },
+      { id: 'basket', key: '5', label: 'BASKET', sub: costText(COSTS.basket), ok: !w.modules.basket && afford(COSTS.basket) },
+      { id: 'guard', key: '6', label: 'GUARD', sub: costText(COSTS.guard), ok: !w.modules.guard && afford(COSTS.guard) },
+      { id: 'coat', key: '7', label: 'COAT', sub: costText(COSTS.coat), ok: w.modules.canopy && !w.modules.coated && afford(COSTS.coat) },
+      { id: 'repair', key: '8', label: 'REPAIR', sub: costText(COSTS.repair), ok: afford(COSTS.repair) },
     ];
     let bx = (VIEW_W - (rowB.length * bw + (rowB.length - 1) * gap)) / 2;
     for (const a of rowB) {
@@ -83,7 +93,7 @@ export function layoutActions(w) {
 export function drawHUD(ctx, w, now) {
   const p = w.player, c = w.creature, phase = phaseAt(w);
   // Status panel.
-  panel(ctx, 12, 12, 196, 118);
+  panel(ctx, 12, 12, 196, 128);
   ctx.fillStyle = '#f4c64e';
   ctx.font = '800 11px system-ui, sans-serif'; ctx.textAlign = 'left';
   ctx.fillText('SEED-KEEPER', 22, 30);
@@ -91,11 +101,11 @@ export function drawHUD(ctx, w, now) {
   bar(ctx, 22, 62, 176, 'HUNGER', p.hunger, '#e8a13a', p.hunger < 30 ? 'EAT SOON' : '');
   ctx.fillStyle = '#a8c46a';
   ctx.font = '800 11px system-ui, sans-serif';
-  ctx.fillText('HOLLOWBACK', 22, 106);
+  ctx.fillText('HOLLOWBACK', 22, 108);
   ctx.fillStyle = 'rgba(233,224,200,0.7)'; ctx.font = '600 9px system-ui, sans-serif'; ctx.textAlign = 'right';
-  ctx.fillText(`${CREATURE_STATE[c.state]}${c.fedToday ? ' · FED' : ' · NOT FED'}`, 198, 106);
+  ctx.fillText(`${CREATURE_STATE[c.state]}${c.fedToday ? ' · FED' : ' · NOT FED'}`, 198, 108);
   ctx.textAlign = 'left';
-  bar(ctx, 22, 108, 176, '', c.condition, '#7d9b4a');
+  bar(ctx, 22, 112, 176, '', c.condition, '#7d9b4a');
 
   // Day dial.
   panel(ctx, VIEW_W / 2 - 92, 12, 184, 46);
@@ -119,21 +129,24 @@ export function drawHUD(ctx, w, now) {
   }
 
   // Inventory — stacked under the status panel so the action bar owns the bottom.
-  panel(ctx, 12, 138, 150, 106);
+  panel(ctx, 12, 148, 150, 124);
   ctx.fillStyle = '#f4c64e'; ctx.font = '700 9px system-ui, sans-serif';
-  ctx.fillText(`BACKPACK ${carried(w)}/${capacity(w)}`, 22, 156);
+  ctx.fillText(`BACKPACK ${carried(w)}/${capacity(w)}`, 22, 166);
   const items = [
-    ['FOOD', w.inv.food + (w.inv.cooked ? ` (+${w.inv.cooked} cooked)` : ''), '#c93a2a'],
+    ['FOOD', w.inv.food, '#c93a2a'],
+    ['COOKED', w.inv.cooked, '#e8a13a'],
     ['WOOD', w.inv.wood, '#a4713a'],
     ['FIBER', w.inv.fiber, '#93b25e'],
     ['RESIN', w.inv.resin, '#e09a2b'],
   ];
   ctx.font = '700 11px system-ui, sans-serif';
   items.forEach(([label, n, col], i) => {
-    const y = 176 + i * 19;
+    const y = 186 + i * 19;
+    ctx.globalAlpha = n === 0 && label === 'COOKED' ? 0.45 : 1;
     ctx.fillStyle = col; ctx.beginPath(); ctx.arc(28, y - 3, 4.4, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#e9e0c8'; ctx.fillText(`${label}`, 40, y);
     ctx.textAlign = 'right'; ctx.fillText(`${n}`, 152, y); ctx.textAlign = 'left';
+    ctx.globalAlpha = 1;
   });
 
   // Context prompt.
@@ -210,13 +223,25 @@ export function drawTitle(ctx, w, now) {
   ctx.font = '600 14px system-ui, sans-serif';
   ctx.fillText('Your home is alive. It is hungry, it can be hurt — and it is carrying you both to the Glasshouse.', VIEW_W / 2, 224);
   ctx.fillText('Gather by day. Build on its back. Decide what every handful of food is FOR.', VIEW_W / 2, 246);
-  panel(ctx, VIEW_W / 2 - 250, 420, 500, 118);
+  panel(ctx, VIEW_W / 2 - 280, 420, 560, 118);
   ctx.fillStyle = '#e9e0c8'; ctx.font = '600 13px system-ui, sans-serif';
   ctx.fillText('WASD — walk · E (hold) — gather · Mouse + click — spear', VIEW_W / 2, 448);
-  ctx.fillText('1 eat · 2 feed · 3–8 build & repair · 9 cook · F flare · B bandage · T bait · G travel · C call', VIEW_W / 2, 472);
-  ctx.fillText('Cross three rest points in three days. Do not let either hunger win.', VIEW_W / 2, 496);
+  ctx.fillText('1 eat · 2 feed · 3–7 build · 8 repair · 9 cook', VIEW_W / 2, 472);
+  ctx.fillText('F flare · B bandage · T bait · G travel · C call · Esc pause', VIEW_W / 2, 496);
+  ctx.fillText('Cross three rest points in three days. Do not let either hunger win.', VIEW_W / 2, 520);
   ctx.fillStyle = '#f4c64e'; ctx.font = '800 17px system-ui, sans-serif';
   ctx.fillText(Math.sin(now / 420) > -0.3 ? 'PRESS ENTER — BEGIN DAY 1' : '', VIEW_W / 2, 580);
+  ctx.textAlign = 'left';
+}
+
+export function drawPaused(ctx) {
+  ctx.fillStyle = 'rgba(10,12,16,0.5)';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f4c64e'; ctx.font = '900 30px Georgia, serif';
+  ctx.fillText('PAUSED', VIEW_W / 2, VIEW_H / 2 - 6);
+  ctx.fillStyle = '#e9e0c8'; ctx.font = '600 13px system-ui, sans-serif';
+  ctx.fillText('Esc — back to the valley', VIEW_W / 2, VIEW_H / 2 + 22);
   ctx.textAlign = 'left';
 }
 

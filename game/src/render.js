@@ -13,7 +13,13 @@ export const VIEW_H = 640;
 // Seeded decoration field.
 const rnd = lcg(1234);
 const blotches = [];
-for (let i = 0; i < 420; i++) blotches.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, r: 22 + rnd() * 70, tone: rnd() });
+for (let i = 0; i < 240; i++) blotches.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, r: 16 + rnd() * 46, tone: rnd() });
+// Sector dressing: the Broken Orchard earns its name (stumps, a fallen fence),
+// and Glass Ridge is stonier and wind-bent.
+const stumps = [];
+for (let i = 0; i < 7; i++) stumps.push({ x: 830 + rnd() * 380, y: 430 + rnd() * 300, r: 10 + rnd() * 8, seed: rnd() * 9 });
+const ridgeRocks = [];
+for (let i = 0; i < 26; i++) ridgeRocks.push({ x: 1560 + rnd() * 420, y: 640 + rnd() * 420, r: 6 + rnd() * 15, seed: rnd() * 9 });
 const clumps = [];
 for (let i = 0; i < 340; i++) {
   // Reeds crowd the water (south) and the wet hollows; grass thins on the path.
@@ -118,6 +124,12 @@ function drawPlayer(ctx, w, now) {
   ctx.fillStyle = 'rgba(10,14,10,0.3)';
   ctx.beginPath(); ctx.ellipse(0, 14, 13, 4.6, 0, 0, Math.PI * 2); ctx.fill();
   const hurt = p.hurtT > 0.6;
+  // The jab is a lunge, not a growing stick: hips and shoulders drive toward
+  // the locked aim, the front foot plants, the spear follows the body.
+  const jabbing = p.jabT > 0;
+  const jabA = jabbing && p.jabA !== undefined ? p.jabA : p.aimA;
+  const lunge = jabbing ? Math.sin(Math.min(1, (0.45 - p.jabT) / 0.3) * Math.PI) * 5.5 : 0;
+  if (lunge > 0.2) ctx.translate(Math.cos(jabA) * lunge, Math.sin(jabA) * lunge * 0.5);
   // Legs.
   ctx.strokeStyle = '#3d4450'; ctx.lineWidth = 5; ctx.lineCap = 'round';
   const lp = moved ? Math.sin(playerWalk) * 6 : 0;
@@ -135,11 +147,11 @@ function drawPlayer(ctx, w, now) {
   ctx.fillStyle = '#8a5a34';
   ctx.beginPath(); ctx.arc(0, -21, 6.6, Math.PI, Math.PI * 2); ctx.fill();
   ctx.fillRect(-6.6, -21.5, 13.2, 2.4);
-  // Spear arm toward the aim.
-  const a = p.aimA;
+  // Spear arm toward the aim — or the locked jab direction while lunging.
+  const a = jabA;
   ctx.strokeStyle = '#d9a877'; ctx.lineWidth = 4;
   ctx.beginPath(); ctx.moveTo(3, -8); ctx.lineTo(3 + Math.cos(a) * 9, -8 + Math.sin(a) * 9); ctx.stroke();
-  const jab = p.jabT > 0.28 ? 13 : 0;
+  const jab = lunge * 2.6;
   ctx.strokeStyle = '#a98f56'; ctx.lineWidth = 3;
   const sx = 3 + Math.cos(a) * (10 + jab), sy = -8 + Math.sin(a) * (10 + jab);
   ctx.beginPath(); ctx.moveTo(3, -8); ctx.lineTo(sx + Math.cos(a) * 15, sy + Math.sin(a) * 15); ctx.stroke();
@@ -230,7 +242,7 @@ export function drawWorld(ctx, w, now) {
   ctx.fillStyle = g; ctx.fillRect(cam.x - 10, cam.y - 10, VIEW_W + 20, VIEW_H + 20);
   for (const b of blotches) {
     if (b.x < cam.x - 90 || b.x > cam.x + VIEW_W + 90 || b.y < cam.y - 90 || b.y > cam.y + VIEW_H + 90) continue;
-    ctx.fillStyle = b.tone > 0.5 ? 'rgba(122,140,84,0.35)' : 'rgba(74,94,52,0.35)';
+    ctx.fillStyle = b.tone > 0.5 ? 'rgba(122,140,84,0.20)' : 'rgba(74,94,52,0.20)';
     ctx.beginPath(); ctx.ellipse(b.x, b.y, b.r, b.r * 0.6, b.tone * 3, 0, Math.PI * 2); ctx.fill();
   }
   ctx.lineWidth = 1.6;
@@ -274,13 +286,36 @@ export function drawWorld(ctx, w, now) {
     ctx.fillStyle = i <= w.leg ? '#f4c64e' : '#9aa08e';
     ctx.beginPath(); ctx.moveTo(rp.x - 66, rp.y - 20); ctx.lineTo(rp.x - 52, rp.y - 15); ctx.lineTo(rp.x - 66, rp.y - 10); ctx.fill();
   }
-  for (const r of rocks) {
+  for (const r of [...rocks, ...ridgeRocks]) {
     if (r.x < cam.x - 20 || r.x > cam.x + VIEW_W + 20 || r.y < cam.y - 20 || r.y > cam.y + VIEW_H + 20) continue;
     ctx.fillStyle = '#7d7668';
     ctx.beginPath(); ctx.ellipse(r.x, r.y, r.r, r.r * 0.66, r.seed, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,0.13)';
     ctx.beginPath(); ctx.ellipse(r.x - r.r * 0.3, r.y - r.r * 0.25, r.r * 0.45, r.r * 0.25, r.seed, 0, Math.PI * 2); ctx.fill();
   }
+  // Broken Orchard: stumps with bare branches and a fence that gave up.
+  for (const st of stumps) {
+    if (st.x < cam.x - 40 || st.x > cam.x + VIEW_W + 40 || st.y < cam.y - 60 || st.y > cam.y + VIEW_H + 20) continue;
+    ctx.fillStyle = 'rgba(10,14,10,0.25)';
+    ctx.beginPath(); ctx.ellipse(st.x, st.y + 6, st.r + 4, 5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#6d5136';
+    ctx.fillRect(st.x - st.r * 0.4, st.y - st.r * 1.5, st.r * 0.8, st.r * 1.5);
+    ctx.strokeStyle = '#5d4630'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(st.x, st.y - st.r * 1.4); ctx.lineTo(st.x - st.r * 1.1, st.y - st.r * 2.1);
+    ctx.moveTo(st.x, st.y - st.r * 1.4); ctx.lineTo(st.x + st.r * 0.9, st.y - st.r * 2.2);
+    ctx.stroke();
+    ctx.fillStyle = '#8a6b42';
+    ctx.beginPath(); ctx.ellipse(st.x, st.y - st.r * 1.5, st.r * 0.42, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.strokeStyle = '#6d5136'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  for (let i = 0; i < 5; i++) {
+    const fx = 860 + i * 64, fy = 700 + Math.sin(i * 1.7) * 14;
+    if (fx < cam.x - 30 || fx > cam.x + VIEW_W + 30) continue;
+    ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx + 3, fy - 22); ctx.stroke();
+    if (i < 4) { ctx.beginPath(); ctx.moveTo(fx + 2, fy - 16); ctx.lineTo(fx + 62, fy - 8 + Math.sin((i + 1) * 1.7) * 6); ctx.stroke(); }
+  }
+  ctx.beginPath(); ctx.moveTo(900, 742); ctx.lineTo(958, 758); ctx.stroke(); // one rail on the ground
   const sway = now / 600;
   for (const cl of clumps) {
     if (cl.x < cam.x - 30 || cl.x > cam.x + VIEW_W + 30 || cl.y < cam.y - 50 || cl.y > cam.y + VIEW_H + 20) continue;
@@ -310,6 +345,27 @@ export function drawWorld(ctx, w, now) {
     ...w.stalkers.map(s => ({ y: s.y + 8, fn: () => drawStalker(ctx, s, now) })),
   ].sort((a, b) => a.y - b.y);
   for (const d of drawables) d.fn();
+
+  // Impact sparks.
+  for (const pt of w.particles || []) {
+    ctx.fillStyle = pt.col;
+    ctx.globalAlpha = 1 - pt.t / pt.life;
+    ctx.fillRect(pt.x - 1.6, pt.y - 1.6, 3.2, 3.2);
+  }
+  ctx.globalAlpha = 1;
+  // Rain dripping off the canopy edge — the roof's benefit you can see.
+  if (w.weather === 'rain' && w.modules.canopy) {
+    const c = w.creature;
+    ctx.strokeStyle = 'rgba(200,225,240,0.65)'; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const dx = c.x + (-58 + i * 19) * c.dir;
+      const fall = ((now / 3.4 + i * 47) % 34);
+      ctx.moveTo(dx, c.y - 48 + fall * 0.4);
+      ctx.lineTo(dx, c.y - 44 + fall * 0.4);
+    }
+    ctx.stroke();
+  }
 
   ctx.restore();
 

@@ -66,12 +66,15 @@ export function createWorld(seed = 7) {
       gatherT: 0, gatherNode: null, jabT: 0, hurtT: 0, wetT: 0,
     },
     creature: createCreature(330, 730),
+    frameRepaired: false,        // the cargo frame starts cracked — leg 1 is earned, not given
+    particles: [],
+    hitstop: 0,
     inv: { food: 2, wood: 2, fiber: 1, resin: 0, cooked: 0 },
     modules: { canopy: false, rack: false, basket: false, guard: false, coated: false },
     leg: 0,                      // which rest point the creature is based at
     nodes, stalkers: [], baits: [],
     flareT: 0, cookSmokeT: 0,
-    banner: { text: 'DAY 1 — REED BASIN', sub: 'Cross to the Broken Orchard before nightfall.', t: 5 },
+    banner: { text: 'DAY 1 — REED BASIN', sub: 'Her cargo frame is cracked — repair it (8) before the first walk.', t: 5 },
     toast: null,
     stats: { gathered: 0, built: 0, fed: 0, repelled: 0, travelled: 0 },
     over: null,                  // { win, cause } once the run ends
@@ -79,7 +82,35 @@ export function createWorld(seed = 7) {
     msg: '',
   };
   w.creature.state = 'rest';
+  w.creature.condition = 72; // the rescue left her hurt and the frame cracked
   return w;
+}
+
+// Why the beast will not walk yet — the journey's gates are survival decisions,
+// not locks: repair the rescue damage, roof her before the exposed ridge,
+// and never ask her to climb the last leg unfed.
+export function travelBlocker(w) {
+  const c = w.creature;
+  if (w.leg >= REST_POINTS.length - 1) return 'The Glasshouse is here';
+  if (c.state === 'walk') return 'Already walking';
+  if (phaseAt(w) === 'night') return 'Too dark to travel — stalkers own the night paths';
+  if (w.leg === 0 && !w.frameRepaired) return 'Frame cracked — REPAIR (8) with 2 wood first';
+  if (w.leg === 1 && !w.modules.canopy) return 'The ridge crossing is exposed — build the Rain Canopy (3) first';
+  if (w.leg === 2 && !(c.fedToday && c.condition >= 40)) return 'She will not climb unfed — FEED her (2) and mend her first';
+  return null;
+}
+
+// 0 = exposed, 1 = under the canopy at rest, 2 = under a resin-sealed canopy.
+// Shelter is a place, not a toast: it checks where you stand against the roof.
+export function shelterLevel(w) {
+  if (!w.modules.canopy || !nearCreature(w, 135)) return 0;
+  if (w.modules.coated) return 2;
+  return w.creature.state === 'walk' ? 0 : 1;
+}
+
+export function headPos(w) {
+  const c = w.creature;
+  return { x: c.x + 72 * c.dir, y: c.y - 4 };
 }
 
 export function phaseAt(w) {
@@ -101,7 +132,7 @@ export function darknessAt(w) {
 
 export function capacity(w) { return 12 + (w.modules.basket ? 8 : 0); }
 export function carried(w) { return w.inv.food + w.inv.cooked + w.inv.wood + w.inv.fiber + w.inv.resin; }
-export function nearCreature(w, d = 140) {
+export function nearCreature(w, d = 150) {
   const c = w.creature;
   return Math.hypot(w.player.x - c.x, w.player.y - c.y) < d;
 }
@@ -121,10 +152,12 @@ export function tryEat(w) {
 
 export function tryFeed(w) {
   const c = w.creature;
-  if (!nearCreature(w)) { sfx.error(); toast(w, 'Too far from Hollowback', false); return false; }
+  const h = headPos(w);
+  if (Math.hypot(w.player.x - h.x, w.player.y - h.y) > 95) { sfx.error(); toast(w, 'Feed her at her head — she eats from your hand', false); return false; }
   if (w.inv.food <= 0) { sfx.error(); toast(w, 'No food to give', false); return false; }
   w.inv.food--; c.condition = Math.min(100, c.condition + 22); c.fedToday = true;
   c.headMode = 'eat'; c.headT = 1.6;
+  c.lookX = w.player.x >= c.x ? 1 : -1;
   w.stats.fed++; sfx.feed(); toast(w, 'Hollowback eats from your hand');
   return true;
 }
@@ -150,7 +183,9 @@ export function tryRepair(w) {
   if (!canAfford(w, COSTS.repair)) { sfx.error(); toast(w, 'Repair needs 2 wood', false); return false; }
   pay(w, COSTS.repair);
   w.creature.condition = Math.min(100, w.creature.condition + 18);
-  sfx.build(); toast(w, 'Frame mended — Hollowback steadier');
+  if (!w.frameRepaired) { w.frameRepaired = true; toast(w, 'Frame mended — she can walk now (G)'); }
+  else toast(w, 'Frame mended — Hollowback steadier');
+  sfx.build();
   return true;
 }
 
@@ -190,10 +225,8 @@ export function tryBait(w) {
 export function tryTravel(w) {
   const c = w.creature;
   if (!nearCreature(w, 170)) { sfx.error(); toast(w, 'Give the order beside Hollowback', false); return false; }
-  if (c.state === 'walk') { sfx.error(); toast(w, 'Already walking', false); return false; }
-  if (w.leg >= REST_POINTS.length - 1) { sfx.error(); toast(w, 'The glasshouse is here', false); return false; }
-  const ph = phaseAt(w);
-  if (ph === 'night') { sfx.error(); toast(w, 'Too dark to travel — stalkers own the night paths', false); return false; }
+  const blocker = travelBlocker(w);
+  if (blocker) { sfx.error(); toast(w, blocker, false); return false; }
   c.state = 'walk'; c.walking = true;
   w.stats.travelled++;
   sfx.feed(); toast(w, `Walking to ${REST_POINTS[w.leg + 1].name} — stay close`);
@@ -237,10 +270,10 @@ export function updateWorld(w, input, dt) {
   const mvx = (input.right ? 1 : 0) - (input.left ? 1 : 0);
   const mvy = (input.down ? 1 : 0) - (input.up ? 1 : 0);
   const ml = Math.hypot(mvx, mvy) || 1;
-  const speed = 172;
+  const speed = p.y > 1245 ? 96 : 172; // wading the basin shallows is slow going
   if (mvx || mvy) {
     p.x = Math.max(30, Math.min(WORLD_W - 30, p.x + mvx / ml * speed * dt));
-    p.y = Math.max(60, Math.min(WORLD_H - 30, p.y + mvy / ml * speed * dt));
+    p.y = Math.max(60, Math.min(1300, p.y + mvy / ml * speed * dt)); // the channel is too deep past the shallows
     p.moveA = Math.atan2(mvy, mvx);
     if (Math.abs(mvx) > 0.1) p.face = mvx > 0 ? 1 : -1;
   }
@@ -268,30 +301,49 @@ export function updateWorld(w, input, dt) {
     } else p.gatherT = Math.max(0, p.gatherT - dt * 3);
   } else p.gatherT = Math.max(0, p.gatherT - dt * 3);
 
-  // Spear jab.
+  // Spear jab: the direction locks when the jab starts, damage lands only in
+  // the contact phase, along the spear's cone — position is a real decision.
   if (p.jabT > 0) p.jabT -= dt;
   if (input.jab && p.jabT <= 0) {
-    p.jabT = 0.45; sfx.jab();
+    p.jabT = 0.45; p.jabA = p.aimA; p.jabId = (p.jabId || 0) + 1; sfx.jab();
+  }
+  if (p.jabT > 0.28) { // contact phase: the first swing of the extension
     for (const s of w.stalkers) {
-      if (Math.hypot(s.x - p.x, s.y - p.y) < 62 && s.state !== 'flee' && s.state !== 'eat') {
-        s.hits = (s.hits || 0) + 1;
-        if (s.hits >= 2) { s.dead = true; w.inv.food = Math.min(99, w.inv.food + 1); toast(w, 'Stalker down — its meat is food, if you are desperate'); }
-        else { s.state = 'flee'; s.fleeT = 1.6; }
-        w.stats.repelled++; sfx.hit();
-      }
+      if (s.lastJab === p.jabId || s.state === 'flee' || s.state === 'eat') continue;
+      const dx = s.x - p.x, dy = s.y - p.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 68) continue;
+      let da = Math.atan2(dy, dx) - p.jabA;
+      while (da > Math.PI) da -= Math.PI * 2;
+      while (da < -Math.PI) da += Math.PI * 2;
+      if (Math.abs(da) > 0.62) continue;
+      s.lastJab = p.jabId;
+      const cxp = p.x + Math.cos(p.jabA) * 44, cyp = p.y + Math.sin(p.jabA) * 44;
+      for (let i = 0; i < 7; i++) w.particles.push({ x: cxp, y: cyp, vx: Math.cos(p.jabA + (Math.random() - 0.5)) * (60 + Math.random() * 90), vy: Math.sin(p.jabA + (Math.random() - 0.5)) * (60 + Math.random() * 90) - 24, t: 0, life: 0.34, col: '#ffd98a' });
+      w.hitstop = 0.045;
+      w.stats.repelled++; sfx.hit();
+      if (s.state === 'stagger') { s.dead = true; w.inv.food = Math.min(99, w.inv.food + 1); toast(w, 'Stalker down — its meat is food, if you are desperate'); }
+      else { s.state = 'stagger'; s.t = 1.15; s.hits = 1; toast(w, 'Staggered — strike again, now!'); }
     }
   }
+  // Impact sparks live and die fast.
+  for (const pt of w.particles) { pt.t += dt; pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 260 * dt; }
+  w.particles = w.particles.filter(pt => pt.t < pt.life);
   if (p.hurtT > 0) p.hurtT -= dt;
 
   // Needs. Hunger is the clock; health is the punishment.
-  const hungerRate = w.day >= 4 ? 100 / 150 : 100 / 300;
+  const hungerRate = w.day >= 4 ? 100 / 150 : 100 / 250;
   p.hunger = Math.max(0, p.hunger - hungerRate * dt);
   if (p.hunger <= 0) p.health = Math.max(0, p.health - 2.2 * dt);
-  // Rain soaks the unprotected.
+  // Rain soaks the unprotected — shelter is where you stand against the roof:
+  // an unsealed canopy leaks a little and does not travel with you; a
+  // resin-sealed one sheds water for both of you, even on the move.
   if (w.weather === 'rain') {
-    p.wetT += dt;
-    if (p.wetT > 7) p.health = Math.max(0, p.health - 0.5 * dt);
-    if (c.state !== 'walk' && !w.modules.canopy) c.condition = Math.max(0, c.condition - 0.55 * dt);
+    const sh = shelterLevel(w);
+    if (sh > 0) p.wetT = Math.max(0, p.wetT - dt * 3);
+    else { p.wetT += dt; if (p.wetT > 7) p.health = Math.max(0, p.health - 0.5 * dt); }
+    if (!w.modules.canopy) c.condition = Math.max(0, c.condition - (c.state === 'walk' ? 0.3 : 0.55) * dt);
+    else if (!w.modules.coated) c.condition = Math.max(0, c.condition - (c.state === 'walk' ? 0.3 : 0.22) * dt);
   } else p.wetT = Math.max(0, p.wetT - dt * 2);
 
   // Creature travel between rest points; it waits if you fall behind.
@@ -300,7 +352,7 @@ export function updateWorld(w, input, dt) {
     const dx = target.x - c.x, dy = target.y - c.y;
     const dist = Math.hypot(dx, dy);
     const playerDist = Math.hypot(p.x - c.x, p.y - c.y);
-    c.speed = playerDist > 330 ? 0 : 47;
+    c.speed = playerDist > 330 ? 0 : 36;
     c.walking = c.speed > 0;
     if (c.walking) {
       c.x += dx / dist * c.speed * dt; c.y += dy / dist * c.speed * dt;
@@ -366,6 +418,9 @@ export function updateWorld(w, input, dt) {
       if (s.t <= 0 && s.state === 'lunge') { s.state = 'stalk'; s.t = 2.5; }
     } else if (s.state === 'eat') {
       if (s.t <= 0) s.dead = true; // fed and gone
+    } else if (s.state === 'stagger') {
+      // Reeling from the first hit — the one honest moment to finish it.
+      if (s.t <= 0) { s.state = 'flee'; s.fleeT = 1.8; }
     } else if (s.state === 'flee') {
       const away = Math.atan2(s.y - p.y, s.x - p.x);
       s.x += Math.cos(away) * 150 * dt; s.y += Math.sin(away) * 150 * dt;

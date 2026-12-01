@@ -4,7 +4,7 @@
 
 import { createWorld, updateWorld, tryEat, tryFeed, tryBuild, tryRepair, tryCook, tryFlare, tryBandage, tryBait, tryTravel, callCreature } from './world.js';
 import { drawWorld, cameraFor, VIEW_W, VIEW_H } from './render.js';
-import { drawHUD, drawTitle, drawEnd, layoutActions } from './hud.js';
+import { drawHUD, drawTitle, drawEnd, drawPaused, layoutActions } from './hud.js';
 import { initAudio } from './audio.js';
 import { stageShot, exposeHooks } from './shots.js';
 
@@ -21,6 +21,17 @@ ctx.scale(1280 / VIEW_W, 853 / VIEW_H);
 let world = createWorld(7);
 let mode = 'title';
 let frozen = false;
+let paused = false;
+
+// Letterbox: the view is 3:2 — fit it whole into any window, never stretch
+// one axis against the other.
+function fitCanvas() {
+  const s = Math.min(innerWidth / VIEW_W, innerHeight / VIEW_H);
+  canvas.style.width = Math.floor(VIEW_W * s) + 'px';
+  canvas.style.height = Math.floor(VIEW_H * s) + 'px';
+}
+addEventListener('resize', fitCanvas);
+fitCanvas();
 
 const keys = new Set();
 const mouse = { x: VIEW_W / 2, y: VIEW_H / 2, down: false };
@@ -45,6 +56,8 @@ const KEYMAP = {
 
 addEventListener('keydown', e => {
   initAudio();
+  if ((e.code === 'Escape' || e.code === 'KeyP') && mode === 'play') { paused = !paused; return; }
+  if (paused) return;
   if (e.code === 'Space') { jabQueued = true; e.preventDefault(); }
   keys.add(e.code);
   if (mode === 'title' && e.code === 'Enter') { mode = 'play'; world = createWorld(7); return; }
@@ -86,14 +99,17 @@ let statusT = 0;
 function frame(now) {
   const dt = Math.min(0.033, (now - last) / 1000);
   last = now;
-  if (mode === 'play' && !frozen) {
-    updateWorld(world, currentInput(), dt);
+  if (mode === 'play' && !frozen && !paused) {
+    if (world.hitstop > 0) world.hitstop -= dt; // a breath held at the moment of contact
+    else {
+      updateWorld(world, currentInput(), dt);
+      if (world.over) mode = 'over';
+    }
     jabQueued = false;
-    if (world.over) mode = 'over';
   }
   drawWorld(ctx, world, now);
   if (mode === 'title') drawTitle(ctx, world, now);
-  else { drawHUD(ctx, world, now); if (mode === 'over') drawEnd(ctx, world); }
+  else { drawHUD(ctx, world, now); if (mode === 'over') drawEnd(ctx, world); if (paused) drawPaused(ctx); }
   statusT -= dt;
   if (statusT <= 0) {
     statusT = 1.5;
