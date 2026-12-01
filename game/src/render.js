@@ -17,19 +17,29 @@ for (let i = 0; i < 240; i++) blotches.push({ x: rnd() * WORLD_W, y: rnd() * WOR
 // Sector dressing: the Broken Orchard earns its name (stumps, a fallen fence),
 // and Glass Ridge is stonier and wind-bent.
 const stumps = [];
-for (let i = 0; i < 7; i++) stumps.push({ x: 830 + rnd() * 380, y: 430 + rnd() * 300, r: 10 + rnd() * 8, seed: rnd() * 9 });
+const stumpCentres = [{ x: 980, y: 560 }, { x: 1330, y: 760 }];
+for (let i = 0; i < 7; i++) { const c0 = stumpCentres[i % 2]; stumps.push({ x: c0.x + (rnd() - 0.5) * 150, y: c0.y + (rnd() - 0.5) * 120, r: 10 + rnd() * 8, seed: rnd() * 9 }); }
 const ridgeRocks = [];
 for (let i = 0; i < 26; i++) ridgeRocks.push({ x: 1560 + rnd() * 420, y: 640 + rnd() * 420, r: 6 + rnd() * 15, seed: rnd() * 9 });
 const clumps = [];
 for (let i = 0; i < 340; i++) {
-  // Reeds crowd the water (south) and the wet hollows; grass thins on the path.
-  const nearWater = rnd() < 0.55;
-  clumps.push({ x: rnd() * WORLD_W, y: nearWater ? 1080 + rnd() * 380 : rnd() * WORLD_H, seed: rnd() * 100, tall: nearWater });
+  // Same reeds, three rhythms: the Basin crowds them by the water, the
+  // Orchard keeps a middle density, the Ridge thins to wind-bent tufts.
+  const sector = i < 150 ? 0 : i < 270 ? 1 : 2;
+  const x = sector === 0 ? rnd() * 780 : sector === 1 ? 780 + rnd() * 780 : 1560 + rnd() * 1080;
+  const nearWater = sector === 0 && rnd() < 0.55;
+  clumps.push({ x, y: nearWater ? 1080 + rnd() * 380 : rnd() * WORLD_H, seed: rnd() * 100, tall: nearWater || (sector === 0 && rnd() < 0.3) });
 }
 const rocks = [];
-for (let i = 0; i < 90; i++) rocks.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, r: 4 + rnd() * 10, seed: rnd() * 9 });
+const rockCentres = Array.from({ length: 6 }, () => ({ x: 1620 + rnd() * 900, y: 300 + rnd() * 1000 }));
+for (let i = 0; i < 90; i++) {
+  // Two-thirds of the loose stone gathers in Ridge clusters; the rest strays.
+  if (i < 55) { const c0 = rockCentres[i % 6]; rocks.push({ x: c0.x + (rnd() - 0.5) * 130, y: c0.y + (rnd() - 0.5) * 110, r: 4 + rnd() * 10, seed: rnd() * 9 }); }
+  else rocks.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, r: 4 + rnd() * 10, seed: rnd() * 9 });
+}
 const flowers = [];
-for (let i = 0; i < 130; i++) flowers.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, c: rnd() });
+const meadows = [{ x: 330, y: 480 }, { x: 1180, y: 540 }];
+for (let i = 0; i < 130; i++) { const m = meadows[i % 2]; flowers.push({ x: m.x + ((rnd() + rnd()) / 2 - 0.5) * 560, y: m.y + ((rnd() + rnd()) / 2 - 0.5) * 420, c: rnd() }); }
 const specks = []; // fine ground strokes — the third texture layer, so the grass is not wallpaper
 for (let i = 0; i < 900; i++) specks.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, a: rnd() * Math.PI, l: 4 + rnd() * 6, tone: rnd() });
 
@@ -151,6 +161,13 @@ function drawPlayer(ctx, w, now) {
   }
   if (Math.abs(lunge) > 0.2) ctx.translate(Math.cos(jabA) * lunge, Math.sin(jabA) * lunge * 0.5);
   if (jabbing) ctx.rotate(Math.sin(jabA) * 0.10); // the body's line backs the spear's direction
+  // The keeper's scarf streams against the facing — direction you can read
+  // at thumbnail size, whichever way the body is working.
+  const sDir = jabbing ? (Math.cos(jabA) >= 0 ? 1 : -1) : (p.face || 1);
+  const flutter = Math.sin(now * 0.011 + p.x * 0.05) * 2;
+  ctx.strokeStyle = '#c9563c'; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-1 * sDir, -27);
+  ctx.quadraticCurveTo(-8 * sDir, -25 + flutter * 0.4, -13 * sDir, -21 + flutter); ctx.stroke();
   // Gathering bends you to the work: shoulders down toward the plant.
   const gathering = !!p.gatherNode;
   if (gathering) {

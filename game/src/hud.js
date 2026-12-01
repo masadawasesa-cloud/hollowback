@@ -167,9 +167,12 @@ export function drawHUD(ctx, w, now) {
   ctx.fillStyle = '#e9e0c8';
   ctx.fillText(prompt, VIEW_W / 2, VIEW_H - 133);
 
-  // Action bar.
+  // Action bar. While a stalker is out, the build row steps back — the
+  // moment belongs to defence, not carpentry.
+  const BUILD_IDS = new Set(['canopy', 'rack', 'basket', 'guard', 'coat', 'repair']);
+  const threatOut = w.stalkers.length > 0;
   for (const a of layoutActions(w)) {
-    const dim = !a.ok && !a.built;
+    const dim = (!a.ok && !a.built) || (threatOut && BUILD_IDS.has(a.id) && !a.built);
     ctx.fillStyle = a.built ? 'rgba(80,110,60,0.85)' : dim ? 'rgba(30,34,30,0.75)' : 'rgba(24,30,24,0.88)';
     rr(ctx, a.x, a.y, a.w, a.h, 7); ctx.fill();
     ctx.strokeStyle = a.built ? '#7d9b4a' : 'rgba(233,224,200,0.3)'; ctx.lineWidth = 1;
@@ -186,15 +189,24 @@ export function drawHUD(ctx, w, now) {
   }
   ctx.textAlign = 'left';
 
-  // Banner + toast.
+  // Banner + toast. The subtitle wraps inside the panel — a long line can
+  // never spill over the status panel again.
   if (w.banner) {
     ctx.textAlign = 'center';
+    ctx.font = '600 12px system-ui, sans-serif';
+    const words = w.banner.sub.split(' ');
+    const lines = [''];
+    for (const word of words) {
+      const trial = lines[lines.length - 1] ? lines[lines.length - 1] + ' ' + word : word;
+      if (ctx.measureText(trial).width > 452 && lines[lines.length - 1]) lines.push(word);
+      else lines[lines.length - 1] = trial;
+    }
     ctx.fillStyle = 'rgba(16,20,16,0.6)';
-    rr(ctx, VIEW_W / 2 - 250, 74, 500, 56, 8); ctx.fill();
+    rr(ctx, VIEW_W / 2 - 250, 74, 500, 56 + (lines.length - 1) * 15, 8); ctx.fill();
     ctx.fillStyle = '#f4c64e'; ctx.font = '800 21px system-ui, sans-serif';
     ctx.fillText(w.banner.text, VIEW_W / 2, 100);
     ctx.fillStyle = '#e9e0c8'; ctx.font = '600 12px system-ui, sans-serif';
-    ctx.fillText(w.banner.sub, VIEW_W / 2, 120);
+    lines.forEach((ln, i) => ctx.fillText(ln, VIEW_W / 2, 120 + i * 15));
     ctx.textAlign = 'left';
   }
   if (w.toast) {

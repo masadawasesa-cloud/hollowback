@@ -85,7 +85,7 @@ export function createWorld(seed = 7) {
   };
   w.creature.state = 'rest';
   w.creature.condition = 72; // the rescue left her hurt and the frame cracked
-  w.creature.hurtT = 0;      // after a slash she cannot rest-recover for a while
+  w.creature.woundT = 0;      // a stalker's slash leaves a wound: no recovery until it closes
   return w;
 }
 
@@ -159,11 +159,15 @@ export function tryFeed(w) {
   const h = headPos(w);
   if (Math.hypot(w.player.x - h.x, w.player.y - h.y) > 95) { sfx.error(); toast(w, 'Feed her at her head — she eats from your hand', false); return false; }
   if (w.inv.food <= 0) { sfx.error(); toast(w, 'No food to give', false); return false; }
-  w.inv.food--; c.condition = Math.min(100, c.condition + 22); c.fedToday = true;
+  w.inv.food--;
+  // A meal steadies her; it does not erase a night. A wounded beast gains
+  // half — the wound, not the hunger, is what needs answering.
+  const gain = c.woundT > 0 ? 7 : 14;
+  c.condition = Math.min(100, c.condition + gain); c.fedToday = true;
   c.headMode = 'eat'; c.headT = 1.6;
   w.player.feedT = 0.8; w.player.feedA = Math.atan2(h.y - w.player.y, h.x - w.player.x); // your arm reaches as hers lowers
   c.lookX = w.player.x >= c.x ? 1 : -1;
-  w.stats.fed++; sfx.feed(); toast(w, 'Hollowback eats from your hand');
+  w.stats.fed++; sfx.feed(); toast(w, c.woundT > 0 ? 'She eats — but the wound needs quiet to close' : 'Hollowback eats from your hand');
   return true;
 }
 
@@ -389,7 +393,7 @@ export function updateWorld(w, input, dt) {
       w.leg++; c.state = phase === 'night' ? 'down' : 'rest'; c.walking = false;
       toast(w, `Reached ${target.name}`);
       if (w.leg === 2 && w.nightsSurvived < 1) {
-        w.banner = { text: 'GLASS RIDGE FOOT', sub: 'The high crossing is a dawn road. Hold this camp tonight — prepare, eat, keep her safe.', t: 6 };
+        w.banner = { text: 'GLASS RIDGE FOOT', sub: 'A dawn road — hold this camp tonight: prepare, eat, keep her safe.', t: 6 };
       }
       if (w.leg >= REST_POINTS.length - 1) { endRun(w, true, 'You reached the Glasshouse — together.'); return; }
     }
@@ -400,10 +404,10 @@ export function updateWorld(w, input, dt) {
   // she has had quiet seconds — standing still through a night now costs.
   if (c.state !== 'walk') {
     const nightRate = phaseAt(w) === 'night' || w.stalkers.length > 0;
-    const regen = !c.fedToday ? -0.16 : c.hurtT > 0 ? 0 : nightRate ? 0.2 : 0.55;
+    const regen = !c.fedToday ? -0.16 : c.woundT > 0 ? 0 : nightRate ? 0.2 : 0.55;
     c.condition = Math.max(0, Math.min(100, c.condition + regen * dt));
   }
-  if (c.hurtT > 0) c.hurtT -= dt;
+  if (c.woundT > 0) c.woundT -= dt;
   updateCreature(c, dt, p, w.particles);
   for (const n of w.nodes) if (n.shakeT > 0) n.shakeT -= dt;
 
@@ -442,13 +446,15 @@ export function updateWorld(w, input, dt) {
     } else if (s.state === 'lunge') {
       s.x += s.vx * dt; s.y += s.vy * dt;
       if (dp < 30 && p.hurtT <= 0) {
-        p.health = Math.max(0, p.health - (w.modules.guard && nearCreature(w, 200) ? 11 : 16));
-        p.hurtT = 1.1; sfx.hurt(); toast(w, 'The Reedstalker raked you!', false);
+        const blunted = w.modules.guard && nearCreature(w, 200);
+        p.health = Math.max(0, p.health - (blunted ? 11 : 16));
+        p.hurtT = 1.1; sfx.hurt(); toast(w, blunted ? 'The Side Guard blunts the rake!' : 'The Reedstalker raked you!', false);
         s.state = 'flee'; s.fleeT = 1.8;
       } else if (dc < 56) {
-        c.condition = Math.max(0, c.condition - (w.modules.guard ? 6 : 12));
-        c.hurtT = 8; // a wounded beast does not bounce back while you watch
-        sfx.hit(); toast(w, 'It slashed at Hollowback!', false);
+        const turned = w.modules.guard;
+        c.condition = Math.max(0, c.condition - (turned ? 6 : 12));
+        c.woundT = turned ? 20 : 45; // the guard shortens the wound as well as the cut
+        sfx.hit(); toast(w, turned ? 'The Side Guard turns the slash — a shallow cut' : 'It slashed at Hollowback — she is wounded!', false);
         s.state = 'flee'; s.fleeT = 1.8;
       }
       if (s.t <= 0 && s.state === 'lunge') { s.state = 'stalk'; s.t = 2.5; }

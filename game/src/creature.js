@@ -34,7 +34,7 @@ function legHome(c, side, idx) {
   }
   return {
     x: c.x + (LEG_HIP_X[idx] + (idx - 1) * 5) * c.dir + (side < 0 ? -5 * c.dir : 4 * c.dir),
-    y: c.y + 47 + (side < 0 ? -4 : 2),
+    y: c.y + 47 + (side < 0 ? -7 : 5), // far feet ride higher, near feet lower — the two rows never merge
   };
 }
 function initPlants(c) {
@@ -145,7 +145,7 @@ function drawLeg(ctx, c, side, idx, dark, hipLift) {
   const kneeX = hipX + (footX - hipX) * 0.45 + 6;
   const kneeY = hipY + (footY - hipY) * 0.5 + 5;
   ctx.strokeStyle = dark ? '#463e34' : '#5d5347';
-  ctx.lineWidth = side < 0 ? 6.4 : 7.4; ctx.lineCap = 'round';
+  ctx.lineWidth = side < 0 ? 5.8 : 7.4; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(kneeX, kneeY); ctx.lineTo(footX, footY); ctx.stroke();
   ctx.fillStyle = dark ? '#38312a' : '#4a4238';
   ctx.beginPath(); ctx.ellipse(footX + 2, footY + 1, 7, 3.4, 0, 0, Math.PI * 2); ctx.fill();
@@ -272,6 +272,14 @@ export function drawCreature(ctx, c, modules) {
   ctx.fillStyle = '#86ab60';
   for (const [mx, my] of [[-8, -29], [24, -26], [-36, -26]]) {
     ctx.beginPath(); ctx.arc(mx, my, 2.2, 0, Math.PI * 2); ctx.fill();
+  }
+  // An open wound shows on the flank until it closes — the night leaves a
+  // mark you can see, not just a number on a bar.
+  if (c.woundT > 0) {
+    ctx.strokeStyle = 'rgba(122,32,26,0.85)'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath(); ctx.moveTo(-20 + i * 7, -2); ctx.lineTo(-16 + i * 7, 9); ctx.stroke();
+    }
   }
   // Cargo frame: posts + crossbar in the back hollow.
   ctx.strokeStyle = '#6d5433'; ctx.lineWidth = 4;

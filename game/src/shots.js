@@ -107,6 +107,7 @@ export function exposeHooks(api) {
     stage(name) { api.world = stageShot(name); api.setMode('play'); api.setFrozen(true); },
     pose(name) { api.world = stagePose(name); api.setMode('play'); api.setFrozen(true); },
     play() { api.setFrozen(false); },
+    freeze() { api.setFrozen(true); }, // hold a live session still for one honest frame
     state() {
       const w = api.world;
       return JSON.stringify({
