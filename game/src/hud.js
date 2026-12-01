@@ -20,10 +20,26 @@ function rr(ctx, x, y, wdt, h, r) {
 }
 
 function panel(ctx, x, y, wdt, h) {
-  ctx.fillStyle = 'rgba(16,20,16,0.72)';
+  // The keeper's notebook: a deep warm board, a tan edge, and a faint
+  // stitched line inside it — cloth and wood, not glass and chrome.
+  ctx.fillStyle = 'rgba(30,24,15,0.78)';
   rr(ctx, x, y, wdt, h, 8); ctx.fill();
-  ctx.strokeStyle = 'rgba(233,224,200,0.25)'; ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(214,188,140,0.5)'; ctx.lineWidth = 1.4;
   rr(ctx, x, y, wdt, h, 8); ctx.stroke();
+  ctx.strokeStyle = 'rgba(230,219,192,0.16)'; ctx.lineWidth = 1;
+  ctx.setLineDash([4, 3]);
+  rr(ctx, x + 3.5, y + 3.5, wdt - 7, h - 7, 6); ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+// A two-leaf sprout — the botanical marker the keeper stamps by her beast's name.
+function sprout(ctx, x, y) {
+  ctx.strokeStyle = '#7d9b4a'; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + 0.6, y - 4, x + 0.4, y - 7); ctx.stroke();
+  ctx.fillStyle = '#93b264';
+  ctx.beginPath(); ctx.ellipse(x - 2.6, y - 6.4, 3, 1.7, -0.6, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#7d9b4a';
+  ctx.beginPath(); ctx.ellipse(x + 3, y - 7.6, 3, 1.7, 0.6, 0, Math.PI * 2); ctx.fill();
 }
 
 function bar(ctx, x, y, wdt, label, value, colour, sub) {
@@ -32,11 +48,17 @@ function bar(ctx, x, y, wdt, label, value, colour, sub) {
   ctx.textAlign = 'left';
   ctx.fillText(label, x, y + 8);
   if (sub) { ctx.fillStyle = 'rgba(233,224,200,0.65)'; ctx.font = '600 9px system-ui, sans-serif'; ctx.textAlign = 'right'; ctx.fillText(sub, x + wdt, y + 8); ctx.textAlign = 'left'; }
-  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.fillStyle = 'rgba(20,14,8,0.6)';
   rr(ctx, x, y + 12, wdt, 9, 4); ctx.fill();
+  ctx.strokeStyle = 'rgba(214,188,140,0.35)'; ctx.lineWidth = 1;
+  rr(ctx, x, y + 12, wdt, 9, 4); ctx.stroke();
   ctx.fillStyle = colour;
   const fw = Math.max(0, Math.min(wdt - 2, (wdt - 2) * value / 100));
-  if (fw > 2) { rr(ctx, x + 1, y + 13, fw, 7, 3); ctx.fill(); }
+  if (fw > 2) {
+    rr(ctx, x + 1, y + 13, fw, 7, 3); ctx.fill();
+    ctx.fillStyle = 'rgba(255,246,220,0.28)'; // the fill catches a little light on top
+    ctx.fillRect(x + 2.5, y + 13.8, Math.max(0, fw - 3), 1.8);
+  }
   if (value < 28) { // a low bar must shout
     ctx.strokeStyle = `rgba(255,83,100,${0.6 + Math.sin(performance.now() / 160) * 0.4})`;
     ctx.lineWidth = 1.6; rr(ctx, x, y + 12, wdt, 9, 4); ctx.stroke();
@@ -104,9 +126,10 @@ export function drawHUD(ctx, w, now) {
   ctx.fillText('SEED-KEEPER', 22, 30);
   bar(ctx, 22, 36, 176, 'HEALTH', p.health, '#d84f3d');
   bar(ctx, 22, 62, 176, 'HUNGER', p.hunger, '#e8a13a', p.hunger < 30 ? 'EAT SOON' : '');
+  sprout(ctx, 27, 101);
   ctx.fillStyle = '#a8c46a';
   ctx.font = '800 11px system-ui, sans-serif';
-  ctx.fillText('HOLLOWBACK', 22, 100);
+  ctx.fillText('HOLLOWBACK', 36, 100);
   // The state gets its own line — long states can no longer collide with the name.
   ctx.fillStyle = 'rgba(233,224,200,0.7)'; ctx.font = '600 9px system-ui, sans-serif';
   ctx.fillText(`${CREATURE_STATE[c.state]}${c.fedToday ? ' · FED' : ' · NOT FED'}`, 22, 113);
@@ -149,6 +172,9 @@ export function drawHUD(ctx, w, now) {
     const y = 186 + i * 19;
     ctx.globalAlpha = n === 0 && label === 'COOKED' ? 0.45 : 1;
     ctx.fillStyle = col; ctx.beginPath(); ctx.arc(28, y - 3, 4.4, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(58,42,24,0.8)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,246,220,0.5)';
+    ctx.beginPath(); ctx.arc(26.6, y - 4.4, 1.1, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#e9e0c8'; ctx.fillText(`${label}`, 40, y);
     ctx.textAlign = 'right'; ctx.fillText(`${n}`, 152, y); ctx.textAlign = 'left';
     ctx.globalAlpha = 1;
@@ -168,9 +194,11 @@ export function drawHUD(ctx, w, now) {
   else if (nearCreature(w, 170)) prompt = 'C — call Hollowback · build on the frame below';
   else prompt = 'Hold E beside a bush, log, reeds or pine to gather';
   ctx.font = '600 12px system-ui, sans-serif'; ctx.textAlign = 'center';
-  ctx.fillStyle = 'rgba(16,20,16,0.66)';
+  ctx.fillStyle = 'rgba(30,24,15,0.72)';
   const pw = ctx.measureText(prompt).width + 22;
   rr(ctx, VIEW_W / 2 - pw / 2, VIEW_H - 148, pw, 22, 6); ctx.fill();
+  ctx.strokeStyle = 'rgba(214,188,140,0.4)'; ctx.lineWidth = 1;
+  rr(ctx, VIEW_W / 2 - pw / 2, VIEW_H - 148, pw, 22, 6); ctx.stroke();
   ctx.fillStyle = '#e9e0c8';
   ctx.fillText(prompt, VIEW_W / 2, VIEW_H - 133);
 
@@ -180,13 +208,16 @@ export function drawHUD(ctx, w, now) {
   const threatOut = w.stalkers.length > 0;
   for (const a of layoutActions(w)) {
     const dim = (!a.ok && !a.built) || (threatOut && BUILD_IDS.has(a.id) && !a.built);
-    ctx.fillStyle = a.built ? 'rgba(80,110,60,0.85)' : dim ? 'rgba(30,34,30,0.75)' : 'rgba(24,30,24,0.88)';
+    ctx.fillStyle = a.built ? 'rgba(80,110,60,0.85)' : dim ? 'rgba(34,28,20,0.78)' : 'rgba(32,26,17,0.9)';
     rr(ctx, a.x, a.y, a.w, a.h, 7); ctx.fill();
-    ctx.strokeStyle = a.built ? '#7d9b4a' : 'rgba(233,224,200,0.3)'; ctx.lineWidth = 1;
+    ctx.strokeStyle = a.built ? '#7d9b4a' : 'rgba(214,188,140,0.45)'; ctx.lineWidth = 1;
     rr(ctx, a.x, a.y, a.w, a.h, 7); ctx.stroke();
-    ctx.fillStyle = '#14181a';
+    // The key chip is a little wooden tag now, stamped with the key.
+    ctx.fillStyle = '#7a5230';
     rr(ctx, a.x + 6, a.y + 6, 16, 15, 3); ctx.fill();
-    ctx.fillStyle = '#f4c64e'; ctx.font = '800 10px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.strokeStyle = 'rgba(58,42,24,0.9)'; ctx.lineWidth = 1;
+    rr(ctx, a.x + 6, a.y + 6, 16, 15, 3); ctx.stroke();
+    ctx.fillStyle = '#f6efdb'; ctx.font = '800 10px system-ui, sans-serif'; ctx.textAlign = 'center';
     ctx.fillText(a.key, a.x + 14, a.y + 17.5);
     ctx.fillStyle = dim ? 'rgba(233,224,200,0.45)' : '#e9e0c8';
     ctx.font = '800 11px system-ui, sans-serif'; ctx.textAlign = 'left';
@@ -208,8 +239,10 @@ export function drawHUD(ctx, w, now) {
       if (ctx.measureText(trial).width > 452 && lines[lines.length - 1]) lines.push(word);
       else lines[lines.length - 1] = trial;
     }
-    ctx.fillStyle = 'rgba(16,20,16,0.6)';
+    ctx.fillStyle = 'rgba(30,24,15,0.66)';
     rr(ctx, VIEW_W / 2 - 250, 74, 500, 56 + (lines.length - 1) * 15, 8); ctx.fill();
+    ctx.strokeStyle = 'rgba(214,188,140,0.4)'; ctx.lineWidth = 1.2;
+    rr(ctx, VIEW_W / 2 - 250, 74, 500, 56 + (lines.length - 1) * 15, 8); ctx.stroke();
     ctx.fillStyle = '#f4c64e'; ctx.font = '800 21px system-ui, sans-serif';
     ctx.fillText(w.banner.text, VIEW_W / 2, 100);
     ctx.fillStyle = '#e9e0c8'; ctx.font = '600 12px system-ui, sans-serif';
@@ -220,8 +253,10 @@ export function drawHUD(ctx, w, now) {
     ctx.textAlign = 'center';
     ctx.font = '700 13px system-ui, sans-serif';
     const tw = ctx.measureText(w.toast.text).width + 26;
-    ctx.fillStyle = 'rgba(16,20,16,0.78)';
+    ctx.fillStyle = 'rgba(30,24,15,0.8)';
     rr(ctx, VIEW_W / 2 - tw / 2, 140, tw, 26, 6); ctx.fill();
+    ctx.strokeStyle = 'rgba(214,188,140,0.4)'; ctx.lineWidth = 1;
+    rr(ctx, VIEW_W / 2 - tw / 2, 140, tw, 26, 6); ctx.stroke();
     ctx.fillStyle = w.toast.good ? '#a8c46a' : '#ff8a7a';
     ctx.fillText(w.toast.text, VIEW_W / 2, 158);
     ctx.textAlign = 'left';
@@ -235,7 +270,7 @@ export function drawHUD(ctx, w, now) {
 }
 
 export function drawTitle(ctx, w, now) {
-  ctx.fillStyle = 'rgba(10,14,10,0.45)';
+  ctx.fillStyle = 'rgba(16,13,8,0.45)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#f4c64e';
@@ -259,7 +294,7 @@ export function drawTitle(ctx, w, now) {
 }
 
 export function drawPaused(ctx) {
-  ctx.fillStyle = 'rgba(10,12,16,0.5)';
+  ctx.fillStyle = 'rgba(14,11,7,0.5)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#f4c64e'; ctx.font = '900 30px Georgia, serif';
@@ -271,7 +306,7 @@ export function drawPaused(ctx) {
 
 export function drawEnd(ctx, w) {
   const o = w.over;
-  ctx.fillStyle = 'rgba(10,12,16,0.62)';
+  ctx.fillStyle = 'rgba(14,11,7,0.62)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   panel(ctx, VIEW_W / 2 - 260, 150, 520, 300);
   ctx.textAlign = 'center';

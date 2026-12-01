@@ -43,6 +43,67 @@ for (let i = 0; i < 130; i++) { const m = meadows[i % 2]; flowers.push({ x: m.x 
 const specks = []; // fine ground strokes — the third texture layer, so the grass is not wallpaper
 for (let i = 0; i < 900; i++) specks.push({ x: rnd() * WORLD_W, y: rnd() * WORLD_H, a: rnd() * Math.PI, l: 4 + rnd() * 6, tone: rnd() });
 
+// Approved ambient effects (from the seed-1207 prototype, STYLE_GUIDE):
+// low patchy ground tufts with dense bases, and night motes drifting in
+// the lamp's family. Both fields are generated ONCE from a fixed seed —
+// nothing is re-randomised per frame; only sway and drift move, as fixed
+// functions of time.
+const TUFT_TONES = ['#6d8a48', '#51703a', '#93b264'];
+const fx = lcg(1207);
+const tuftPatches = [];
+for (let i = 0; i < 46; i++) tuftPatches.push({ x: fx() * WORLD_W, y: fx() * WORLD_H, r: 34 + fx() * 40 });
+// Tufts are grouped by patch and baked ONCE into three sprites per patch
+// (sway left / rest / right — a patch sways as one, like a gust passing).
+// Measured on this machine: stroking every blade per frame cost ~+7.5 ms,
+// per-tuft sprites ~+3 ms, one big ground-tile blit ~+6 ms; ~10 patch
+// blits per frame is the cheap path that keeps the approved look.
+const patchFields = [];
+for (let pi = 0; pi < tuftPatches.length; pi++) {
+  const p = tuftPatches[pi];
+  const members = [];
+  for (let i = pi; i < 320; i += tuftPatches.length) {
+    const x = p.x + (fx() + fx() - 1) * p.r;
+    const y = p.y + (fx() + fx() - 1) * p.r * 0.52;
+    if (x < 14 || x > WORLD_W - 14 || y < 14 || y > 1230) continue; // never in the water
+    if (REST_POINTS.some(rp => Math.hypot(x - rp.x, y - rp.y) < 74)) continue; // camp clearings stay clear
+    const blades = [];
+    const n = 8 + Math.floor(fx() * 7);
+    for (let j = 0; j < n; j++) blades.push({ dx: (fx() - 0.5) * 10, h: 6 + Math.pow(fx(), 1.35) * 24, lean: (fx() - 0.5) * 14, cf: 0.25 + fx() * 0.75, tone: Math.floor(fx() * 3) });
+    members.push({ x, y, blades });
+  }
+  if (!members.length) continue;
+  const left = Math.floor(p.x - p.r - 12), top = Math.floor(p.y - p.r * 0.52 - 38);
+  const W = Math.ceil(2 * p.r + 24), H = Math.ceil(2 * p.r * 0.52 + 44);
+  const imgs = [];
+  for (const v of [-2, 0, 2]) {
+    const img = document.createElement('canvas');
+    img.width = W; img.height = H;
+    const ig = img.getContext('2d');
+    ig.lineWidth = 2; ig.lineCap = 'round';
+    for (const m of members) {
+      for (const b of m.blades) {
+        const shift = v * (b.h / 30);
+        ig.strokeStyle = TUFT_TONES[b.tone];
+        ig.beginPath(); ig.moveTo(m.x - left + b.dx, m.y - top);
+        ig.quadraticCurveTo(m.x - left + b.dx + b.lean * b.cf * 0.3 + shift * 0.3, m.y - top - b.h * 0.6, m.x - left + b.dx + b.lean * b.cf + shift, m.y - top - b.h);
+        ig.stroke();
+      }
+    }
+    imgs.push(img);
+  }
+  patchFields.push({ imgs, left, top, w: W, h: H, phase: fx() * Math.PI * 2 });
+}
+const motes = [];
+for (let i = 0; i < 30; i++) motes.push({ ox: (fx() - 0.5) * 520, oy: -170 + fx() * 260, r: 0.9 + fx() * 1.5, ph: fx() * Math.PI * 2, sp: 0.7 + fx() * 0.6, a: 70 + fx() * 60 });
+const moteGlow = document.createElement('canvas');
+moteGlow.width = 40; moteGlow.height = 40;
+{
+  const mg = moteGlow.getContext('2d');
+  const gr = mg.createRadialGradient(20, 20, 0, 20, 20, 20);
+  gr.addColorStop(0, 'rgba(255,217,143,0.85)'); gr.addColorStop(1, 'rgba(255,217,143,0)');
+  mg.fillStyle = gr; mg.fillRect(0, 0, 40, 40);
+}
+
 const lightCanvas = document.createElement('canvas');
 lightCanvas.width = VIEW_W; lightCanvas.height = VIEW_H;
 
@@ -85,10 +146,14 @@ function drawNode(ctx, n, now) {
   ctx.fillStyle = 'rgba(10,14,10,0.25)';
   ctx.beginPath(); ctx.ellipse(0, 6, 20, 6, 0, 0, Math.PI * 2); ctx.fill();
   if (n.kind === 'food') {
-    ctx.fillStyle = '#41602e';
+    // Leaf ramp, three tones: the shade mass sits low, the base over it,
+    // one highlight crown on top — the bush has volume before it has berries.
+    ctx.fillStyle = '#51703a';
+    for (const [bx, by, r] of [[-11, -1, 13], [10, -2, 14], [0, -9, 15]]) { ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill(); }
+    ctx.fillStyle = '#6d8a48';
     for (const [bx, by, r] of [[-11, -4, 13], [10, -5, 14], [0, -12, 15]]) { ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill(); }
-    ctx.fillStyle = '#54763c';
-    ctx.beginPath(); ctx.arc(-4, -14, 11, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#93b264';
+    ctx.beginPath(); ctx.arc(-4, -15, 10, 0, Math.PI * 2); ctx.fill();
     if (!dim) {
       ctx.fillStyle = '#c93a2a';
       const spots = [[-13, -10], [-2, -18], [9, -12], [3, -6], [-8, -3], [14, -4]];
@@ -98,30 +163,45 @@ function drawNode(ctx, n, now) {
     }
   } else if (n.kind === 'wood') {
     if (dim) { // taken wood leaves a stump, not a ghost
-      ctx.fillStyle = '#6d5136';
+      ctx.fillStyle = '#7a5230';
       ctx.fillRect(-5, -4, 10, 10);
-      ctx.fillStyle = '#a98f56';
+      ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 1.2; ctx.strokeRect(-5, -4, 10, 10);
+      ctx.fillStyle = '#b58554';
       ctx.beginPath(); ctx.ellipse(0, -4, 5, 2.2, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#3a2a18'; ctx.stroke();
     } else {
-      ctx.strokeStyle = '#8a6b42'; ctx.lineCap = 'round';
+      // Logs in two passes like every other woody thing: warm line, then bark.
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#3a2a18';
+      ctx.lineWidth = 10.4; ctx.beginPath(); ctx.moveTo(-18, 2); ctx.lineTo(14, -4); ctx.stroke();
+      ctx.lineWidth = 8.4; ctx.beginPath(); ctx.moveTo(-12, 8); ctx.lineTo(18, 3); ctx.stroke();
+      ctx.strokeStyle = '#9a6b43';
       ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(-18, 2); ctx.lineTo(14, -4); ctx.stroke();
       ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(-12, 8); ctx.lineTo(18, 3); ctx.stroke();
-      ctx.strokeStyle = '#a98f56'; ctx.lineWidth = 2;
+      // The cut face catches the light — a log reads as cut wood, not a stick.
+      ctx.fillStyle = '#b58554';
+      ctx.beginPath(); ctx.ellipse(-18, 2, 3.4, 3.8, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 1.1; ctx.stroke();
+      ctx.strokeStyle = '#b58554'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(8, -10); ctx.lineTo(16, -16); ctx.stroke();
     }
   } else if (n.kind === 'fiber') {
     for (let i = 0; i < 9; i++) {
       const off = (i - 4) * 3.6;
-      blade(ctx, off, 6, 34 + ((n.seed * (i + 2)) % 12), Math.sin(now / 700 + n.seed + i) * 2, i % 2 ? '#7d9b4a' : '#93b25e');
+      blade(ctx, off, 6, 34 + ((n.seed * (i + 2)) % 12), Math.sin(now / 700 + n.seed + i) * 2, i % 2 ? '#6d8a48' : '#93b264');
     }
     ctx.fillStyle = '#c9b458';
     ctx.beginPath(); ctx.ellipse(0, -36, 3, 7, 0.2, 0, Math.PI * 2); ctx.fill();
   } else { // resin pine
-    ctx.fillStyle = '#5d4630'; ctx.fillRect(-3, -6, 6, 12);
-    ctx.fillStyle = '#33502e';
+    ctx.fillStyle = '#7a5230'; ctx.fillRect(-3, -6, 6, 12);
+    ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 1.2; ctx.strokeRect(-3, -6, 6, 12);
+    // Three tiers climbing the leaf ramp — darkest at the skirt, lit at the tip.
+    const tierCols = ['#51703a', '#5f7f40', '#6d8a48'];
     for (let i = 0; i < 3; i++) {
       const wdt = 30 - i * 7, yy = -8 - i * 13;
+      ctx.fillStyle = tierCols[i];
       ctx.beginPath(); ctx.moveTo(-wdt / 2, yy); ctx.lineTo(0, yy - 17); ctx.lineTo(wdt / 2, yy); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 1.2; ctx.stroke();
     }
     if (!dim) {
       ctx.fillStyle = '#e09a2b';
@@ -168,7 +248,7 @@ function drawPlayer(ctx, w, now) {
   // at thumbnail size, whichever way the body is working.
   const sDir = jabbing ? (Math.cos(jabA) >= 0 ? 1 : -1) : (p.face || 1);
   const flutter = Math.sin(now * 0.011 + p.x * 0.05) * 2;
-  ctx.strokeStyle = '#c9563c'; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
+  ctx.strokeStyle = '#d96f4e'; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(-1 * sDir, -27);
   ctx.quadraticCurveTo(-8 * sDir, -25 + flutter * 0.4, -13 * sDir, -21 + flutter); ctx.stroke();
   // Gathering bends you to the work: shoulders down toward the plant.
@@ -177,31 +257,59 @@ function drawPlayer(ctx, w, now) {
     const ga = Math.atan2(p.gatherNode.y - p.y, p.gatherNode.x - p.x);
     ctx.translate(Math.cos(ga) * 2.2, 1.8 + Math.abs(Math.sin(ga)) * 1.2);
   }
-  // Legs.
-  ctx.strokeStyle = '#3d4450'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  // Legs — two passes like everything else now: warm line outside, tone in.
+  ctx.lineCap = 'round';
   const lp = moved ? Math.sin(p.walkPhase) * 6 : 0;
+  ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 6.8;
   ctx.beginPath(); ctx.moveTo(-3, 2); ctx.lineTo(-3 + lp, 13); ctx.moveTo(3, 2); ctx.lineTo(3 - lp, 13); ctx.stroke();
-  // Body: brick-red seed-keeper jacket.
-  ctx.fillStyle = hurt ? '#e8e2d4' : '#b4502f';
-  ctx.beginPath();
-  ctx.moveTo(-8, 3); ctx.lineTo(-7, -12); ctx.quadraticCurveTo(0, -16, 7, -12); ctx.lineTo(8, 3); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#463c31'; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.moveTo(-3, 2); ctx.lineTo(-3 + lp, 13); ctx.moveTo(3, 2); ctx.lineTo(3 - lp, 13); ctx.stroke();
+  // Body: brick-red seed-keeper jacket — shade gathered at the hem, the
+  // warm outline holding the silhouette together.
+  const jacketPath = () => {
+    ctx.beginPath();
+    ctx.moveTo(-8, 3); ctx.lineTo(-7, -12); ctx.quadraticCurveTo(0, -16, 7, -12); ctx.lineTo(8, 3); ctx.closePath();
+  };
+  // A full value step darker than her flank and the guard's wood, so the
+  // keeper reads as his own dark figure against the beast in any light.
+  ctx.fillStyle = hurt ? '#e8e2d4' : '#9c3d22';
+  jacketPath(); ctx.fill();
+  if (!hurt) {
+    ctx.save(); jacketPath(); ctx.clip();
+    ctx.fillStyle = 'rgba(84,30,14,0.55)'; ctx.fillRect(-9, -3, 18, 7);
+    ctx.restore();
+  }
+  ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 1.6; jacketPath(); ctx.stroke();
   // Seed box on the back — the whole point of the journey.
   ctx.fillStyle = '#7d9b4a'; ctx.fillRect(-5, -10, 10, 8);
   ctx.fillStyle = '#a8c46a'; ctx.fillRect(-5, -10, 10, 2.6);
+  ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 1.3; ctx.strokeRect(-5, -10, 10, 8);
   // Head + cap.
   ctx.fillStyle = '#d9a877';
   ctx.beginPath(); ctx.arc(0, -19, 6.4, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#8a5a34';
+  ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 1.3;
+  ctx.beginPath(); ctx.arc(0, -19, 6.4, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = '#7a4e2c';
   ctx.beginPath(); ctx.arc(0, -21, 6.6, Math.PI, Math.PI * 2); ctx.fill();
   ctx.fillRect(-6.6, -21.5, 13.2, 2.4);
+  ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(-6.6, -21.5); ctx.lineTo(6.6, -21.5); ctx.stroke();
+  // A pale band on the cap and one eye on the facing side — the keeper's
+  // face must read as a face even pressed against her snout.
+  ctx.fillStyle = 'rgba(246,239,219,0.8)';
+  ctx.fillRect(-5.2, -24.6, 10.4, 1.5);
+  ctx.fillStyle = '#3a2a18';
+  ctx.beginPath(); ctx.arc(sDir >= 0 ? 2.4 : -2.4, -18.4, 0.95, 0, Math.PI * 2); ctx.fill();
   // Spear arm toward the aim — or the locked jab direction while lunging.
   // While steadying her, the spear rests, angled down: your hands are busy.
   const a = p.steadyT > 0 ? (sDir > 0 ? 0.6 : Math.PI - 0.6) : jabA;
   ctx.strokeStyle = '#d9a877'; ctx.lineWidth = 4;
   ctx.beginPath(); ctx.moveTo(3, -8); ctx.lineTo(3 + Math.cos(a) * 9, -8 + Math.sin(a) * 9); ctx.stroke();
   const jab = lunge * 1.9;
-  ctx.strokeStyle = '#a98f56'; ctx.lineWidth = 3;
   const sx = 3 + Math.cos(a) * (10 + jab), sy = -8 + Math.sin(a) * (10 + jab);
+  ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 4.6;
+  ctx.beginPath(); ctx.moveTo(3, -8); ctx.lineTo(sx + Math.cos(a) * 15, sy + Math.sin(a) * 15); ctx.stroke();
+  ctx.strokeStyle = '#a98f56'; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.moveTo(3, -8); ctx.lineTo(sx + Math.cos(a) * 15, sy + Math.sin(a) * 15); ctx.stroke();
   ctx.fillStyle = '#cfd6da';
   ctx.beginPath();
@@ -217,6 +325,8 @@ function drawPlayer(ctx, w, now) {
     ctx.beginPath(); ctx.moveTo(2, -8); ctx.lineTo(hx, hy); ctx.stroke();
     ctx.fillStyle = '#d9a877';
     ctx.beginPath(); ctx.arc(hx, hy, 2.6, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(246,239,219,0.7)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(hx, hy, 3.5, 0, Math.PI * 2); ctx.stroke();
   } else if (gathering) {
     const ga = Math.atan2(p.gatherNode.y - p.y, p.gatherNode.x - p.x);
     const hx = -2 + Math.cos(ga) * 12, hy = -6 + Math.sin(ga) * 10 + 2;
@@ -226,8 +336,12 @@ function drawPlayer(ctx, w, now) {
   } else if (p.feedT > 0) {
     const hx = 2 + Math.cos(p.feedA) * 13, hy = -7 + Math.sin(p.feedA) * 11;
     ctx.beginPath(); ctx.moveTo(2, -8); ctx.lineTo(hx, hy); ctx.stroke();
+    // The offered berry gets a pale ring — the meeting point of hand and
+    // mouth stays readable where the two faces come together.
     ctx.fillStyle = '#c93a2a';
-    ctx.beginPath(); ctx.arc(hx, hy, 2.8, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(hx, hy, 3.1, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(246,239,219,0.75)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(hx, hy, 3.9, 0, Math.PI * 2); ctx.stroke();
   } else if (moved) {
     ctx.beginPath(); ctx.moveTo(-3, -8); ctx.lineTo(-3 - lp * 0.8, -1); ctx.stroke();
   }
@@ -317,11 +431,12 @@ function drawGlasshouse(ctx, gh, now) {
   ctx.fillStyle = 'rgba(10,14,10,0.3)';
   ctx.beginPath(); ctx.ellipse(0, 26, 86, 14, 0, 0, Math.PI * 2); ctx.fill();
   // Stone base + iron frame + panes that catch the light.
-  ctx.fillStyle = '#6d675c'; ctx.fillRect(-78, 8, 156, 16);
+  ctx.fillStyle = '#776e5f'; ctx.fillRect(-78, 8, 156, 16);
+  ctx.fillStyle = 'rgba(246,239,219,0.22)'; ctx.fillRect(-78, 8, 156, 3); // the base's lit top edge
   ctx.fillStyle = 'rgba(174,214,224,0.5)';
   ctx.beginPath();
   ctx.moveTo(-78, 8); ctx.lineTo(-78, -44); ctx.lineTo(0, -72); ctx.lineTo(78, -44); ctx.lineTo(78, 8); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = '#3c4148'; ctx.lineWidth = 3.4;
+  ctx.strokeStyle = '#3a3128'; ctx.lineWidth = 3.4;
   ctx.beginPath();
   ctx.moveTo(-78, 8); ctx.lineTo(-78, -44); ctx.lineTo(0, -72); ctx.lineTo(78, -44); ctx.lineTo(78, 8);
   ctx.moveTo(-78, -18); ctx.lineTo(78, -18); ctx.moveTo(-39, -56); ctx.lineTo(-39, 8); ctx.moveTo(39, -56); ctx.lineTo(39, 8); ctx.moveTo(0, -72); ctx.lineTo(0, 8);
@@ -389,41 +504,69 @@ export function drawWorld(ctx, w, now) {
     const rp = REST_POINTS[i];
     ctx.fillStyle = 'rgba(146,128,90,0.5)';
     ctx.beginPath(); ctx.ellipse(rp.x, rp.y + 16, 92, 30, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#7d7668';
+    ctx.fillStyle = '#8a7d6b';
     ctx.beginPath(); ctx.ellipse(rp.x - 66, rp.y - 6, 9, 15, 0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 1.2; ctx.stroke();
     ctx.fillStyle = i <= w.leg ? '#f4c64e' : '#9aa08e';
     ctx.beginPath(); ctx.moveTo(rp.x - 66, rp.y - 20); ctx.lineTo(rp.x - 52, rp.y - 15); ctx.lineTo(rp.x - 66, rp.y - 10); ctx.fill();
   }
   for (const r of [...rocks, ...ridgeRocks]) {
     if (r.x < cam.x - 20 || r.x > cam.x + VIEW_W + 20 || r.y < cam.y - 20 || r.y > cam.y + VIEW_H + 20) continue;
-    ctx.fillStyle = '#7d7668';
-    ctx.beginPath(); ctx.ellipse(r.x, r.y, r.r, r.r * 0.66, r.seed, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.13)';
-    ctx.beginPath(); ctx.ellipse(r.x - r.r * 0.3, r.y - r.r * 0.25, r.r * 0.45, r.r * 0.25, r.seed, 0, Math.PI * 2); ctx.fill();
+    // Stone in the body's own family — but hierarchy matters: big stones
+    // earn the full treatment, small decorative ones stay quiet (soft line,
+    // dim facet) so the eye rests on the keeper and the beast, not gravel.
+    // Shape and facet direction vary a little per stone, by seed.
+    const big = r.r >= 11;
+    const squash = 0.66 + Math.sin(r.seed * 5.3) * 0.07;
+    const hx = Math.sin(r.seed * 3.1) * 0.3, hy = -0.24 + Math.cos(r.seed * 2.2) * 0.07;
+    ctx.fillStyle = '#8a7d6b';
+    ctx.beginPath(); ctx.ellipse(r.x, r.y, r.r, r.r * squash, r.seed, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = `rgba(111,92,61,${big ? 0.55 : 0.4})`;
+    ctx.beginPath(); ctx.ellipse(r.x + r.r * 0.12, r.y + r.r * 0.2, r.r * 0.62, r.r * 0.34, r.seed, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = `rgba(176,154,114,${big ? 0.7 : 0.3})`;
+    ctx.beginPath(); ctx.ellipse(r.x + hx * r.r, r.y + hy * r.r, r.r * 0.42, r.r * 0.22, r.seed, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = big ? '#3a2a18' : 'rgba(58,42,24,0.38)'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.ellipse(r.x, r.y, r.r, r.r * squash, r.seed, 0, Math.PI * 2); ctx.stroke();
   }
   // Broken Orchard: stumps with bare branches and a fence that gave up.
   for (const st of stumps) {
     if (st.x < cam.x - 40 || st.x > cam.x + VIEW_W + 40 || st.y < cam.y - 60 || st.y > cam.y + VIEW_H + 20) continue;
     ctx.fillStyle = 'rgba(10,14,10,0.25)';
     ctx.beginPath(); ctx.ellipse(st.x, st.y + 6, st.r + 4, 5, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#6d5136';
+    ctx.fillStyle = '#7a5230';
     ctx.fillRect(st.x - st.r * 0.4, st.y - st.r * 1.5, st.r * 0.8, st.r * 1.5);
-    ctx.strokeStyle = '#5d4630'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.fillStyle = '#573e28'; // the trunk's shaded side
+    ctx.fillRect(st.x + st.r * 0.12, st.y - st.r * 1.5, st.r * 0.28, st.r * 1.5);
+    ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 1.3;
+    ctx.strokeRect(st.x - st.r * 0.4, st.y - st.r * 1.5, st.r * 0.8, st.r * 1.5);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 4.6;
     ctx.beginPath();
     ctx.moveTo(st.x, st.y - st.r * 1.4); ctx.lineTo(st.x - st.r * 1.1, st.y - st.r * 2.1);
     ctx.moveTo(st.x, st.y - st.r * 1.4); ctx.lineTo(st.x + st.r * 0.9, st.y - st.r * 2.2);
     ctx.stroke();
-    ctx.fillStyle = '#8a6b42';
+    ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(st.x, st.y - st.r * 1.4); ctx.lineTo(st.x - st.r * 1.1, st.y - st.r * 2.1);
+    ctx.moveTo(st.x, st.y - st.r * 1.4); ctx.lineTo(st.x + st.r * 0.9, st.y - st.r * 2.2);
+    ctx.stroke();
+    ctx.fillStyle = '#b58554';
     ctx.beginPath(); ctx.ellipse(st.x, st.y - st.r * 1.5, st.r * 0.42, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 1.1; ctx.stroke();
   }
-  ctx.strokeStyle = '#6d5136'; ctx.lineWidth = 4; ctx.lineCap = 'round';
-  for (let i = 0; i < 5; i++) {
-    const fx = 860 + i * 64, fy = 700 + Math.sin(i * 1.7) * 14;
-    if (fx < cam.x - 30 || fx > cam.x + VIEW_W + 30) continue;
-    ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx + 3, fy - 22); ctx.stroke();
-    if (i < 4) { ctx.beginPath(); ctx.moveTo(fx + 2, fy - 16); ctx.lineTo(fx + 62, fy - 8 + Math.sin((i + 1) * 1.7) * 6); ctx.stroke(); }
-  }
-  ctx.beginPath(); ctx.moveTo(900, 742); ctx.lineTo(958, 758); ctx.stroke(); // one rail on the ground
+  ctx.lineCap = 'round';
+  const fencePass = (col, lw) => {
+    ctx.strokeStyle = col; ctx.lineWidth = lw;
+    for (let i = 0; i < 5; i++) {
+      const fx = 860 + i * 64, fy = 700 + Math.sin(i * 1.7) * 14;
+      if (fx < cam.x - 30 || fx > cam.x + VIEW_W + 30) continue;
+      ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx + 3, fy - 22); ctx.stroke();
+      if (i < 4) { ctx.beginPath(); ctx.moveTo(fx + 2, fy - 16); ctx.lineTo(fx + 62, fy - 8 + Math.sin((i + 1) * 1.7) * 6); ctx.stroke(); }
+    }
+    ctx.beginPath(); ctx.moveTo(900, 742); ctx.lineTo(958, 758); ctx.stroke(); // one rail on the ground
+  };
+  fencePass('#3a2a18', 5.6);
+  fencePass('#7a5230', 4);
   const sway = now / 600;
   for (const cl of clumps) {
     if (cl.x < cam.x - 30 || cl.x > cam.x + VIEW_W + 30 || cl.y < cam.y - 50 || cl.y > cam.y + VIEW_H + 20) continue;
@@ -434,6 +577,13 @@ export function drawWorld(ctx, w, now) {
     const cd = Math.hypot(cl.x - w.creature.x, cl.y - w.creature.y);
     if (cd < 100) bend = Math.sign(cl.x - w.creature.x || 1) * (1 - cd / 100) * 5;
     drawClump(ctx, cl, sway, bend);
+  }
+  // Patchy ground tufts (approved effect): baked patch sprites in the
+  // ground pass, so actors and resource nodes always render over them.
+  for (const pf of patchFields) {
+    if (pf.left > cam.x + VIEW_W + 10 || pf.left + pf.w < cam.x - 10 || pf.top > cam.y + VIEW_H + 10 || pf.top + pf.h < cam.y - 10) continue;
+    const s = Math.sin(now / 1400 + pf.phase);
+    ctx.drawImage(pf.imgs[s < -0.35 ? 0 : s > 0.35 ? 2 : 1], pf.left, pf.top);
   }
   ctx.fillStyle = '#d9d3e8';
   for (const f of flowers) {
@@ -529,10 +679,38 @@ export function drawWorld(ctx, w, now) {
     // Warm tint at the lamp.
     if (w.creature.lampWorld && dark > 0.2) {
       const lx = w.creature.lampWorld.x - cam.x, ly = w.creature.lampWorld.y - cam.y;
-      const gr = ctx.createRadialGradient(lx, ly, 0, lx, ly, 120);
-      gr.addColorStop(0, 'rgba(247,183,51,0.20)'); gr.addColorStop(1, 'rgba(247,183,51,0)');
-      ctx.fillStyle = gr; ctx.fillRect(lx - 120, ly - 120, 240, 240);
+      const gr = ctx.createRadialGradient(lx, ly, 0, lx, ly, 170);
+      gr.addColorStop(0, 'rgba(255,176,84,0.26)'); gr.addColorStop(1, 'rgba(255,176,84,0)');
+      ctx.fillStyle = gr; ctx.fillRect(lx - 170, ly - 170, 340, 340);
+      // A wider, fainter warmth, so the ground between keeper and beast
+      // stays in the lamp's family and not the night's.
+      const gr2 = ctx.createRadialGradient(lx, ly, 0, lx, ly, 300);
+      gr2.addColorStop(0, 'rgba(255,176,84,0.10)'); gr2.addColorStop(1, 'rgba(255,176,84,0)');
+      ctx.fillStyle = gr2; ctx.fillRect(lx - 300, ly - 300, 600, 600);
     }
+  }
+  // Night motes (approved effect): spores drifting in the lamp's family —
+  // brighter near the lamp, dust-faint far from it. Drawn after the light
+  // pass but before the telegraph lines, so the warning stays on top.
+  if (dark > 0.05 && w.creature.lampWorld) {
+    const t = now / 1000;
+    const lx = w.creature.lampWorld.x - cam.x, ly = w.creature.lampWorld.y - cam.y;
+    for (const m of motes) {
+      const wx = w.creature.x + m.ox + 42 * Math.sin(t * 0.10 * m.sp + m.ph) + 16 * Math.sin(t * 0.041 + m.ph * 2.7);
+      const wy = w.creature.y + m.oy + 26 * Math.cos(t * 0.083 * m.sp + m.ph) + 9 * Math.sin(t * 0.06 + m.ph);
+      const sx = wx - cam.x, sy = wy - cam.y;
+      if (sx < -30 || sx > VIEW_W + 30 || sy < -30 || sy > VIEW_H + 30) continue;
+      const near = Math.max(0, 1 - Math.hypot(sx - lx, sy - ly) / 330);
+      const tw = 0.75 + 0.25 * Math.sin(t * 0.8 * m.sp + m.ph * 3.1);
+      const a = (m.a / 255) * (0.28 + 0.95 * near) * tw * Math.min(1, dark * 2);
+      const s = m.r * 13 * (1 + near * 0.4);
+      ctx.globalAlpha = a * 0.55;
+      ctx.drawImage(moteGlow, sx - s / 2, sy - s / 2, s, s);
+      ctx.globalAlpha = Math.min(1, a * 1.6);
+      ctx.fillStyle = 'rgb(255,226,168)';
+      ctx.beginPath(); ctx.arc(sx, sy, m.r * (0.9 + 0.45 * near), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
   // Telegraph sight-lines, on top of the night: the one readable warning.
   for (const L of teleLines) {

@@ -144,10 +144,16 @@ function drawLeg(ctx, c, side, idx, dark, hipLift) {
   const footY = (pl.y - c.y) - (pl.lift || 0);
   const kneeX = hipX + (footX - hipX) * 0.45 + 6;
   const kneeY = hipY + (footY - hipY) * 0.5 + 5;
-  ctx.strokeStyle = dark ? '#463e34' : '#5d5347';
-  ctx.lineWidth = side < 0 ? 5.8 : 7.4; ctx.lineCap = 'round';
+  // Two passes, per the study: the warm outline rides outside, the leg's own
+  // tone inside — the line follows the same planted-foot skeleton.
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#3a2a18';
+  ctx.lineWidth = (side < 0 ? 5.8 : 7.4) + 2.6;
   ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(kneeX, kneeY); ctx.lineTo(footX, footY); ctx.stroke();
-  ctx.fillStyle = dark ? '#38312a' : '#4a4238';
+  ctx.strokeStyle = dark ? '#54432c' : '#6f5c3d';
+  ctx.lineWidth = side < 0 ? 5.8 : 7.4;
+  ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(kneeX, kneeY); ctx.lineTo(footX, footY); ctx.stroke();
+  ctx.fillStyle = dark ? '#42331f' : '#54432c';
   ctx.beginPath(); ctx.ellipse(footX + 2, footY + 1, 7, 3.4, 0, 0, Math.PI * 2); ctx.fill();
 }
 
@@ -168,10 +174,14 @@ function drawModules(ctx, c, modules) {
   ctx.translate(0, swayY);
   // Cargo basket (rear): woven box with gathered goods poking out.
   if (modules.basket) {
-    ctx.fillStyle = '#8a6b42';
+    ctx.fillStyle = '#9a6b43';
     roundRect(ctx, -56, -44, 34, 22, 3); ctx.fill();
-    ctx.strokeStyle = '#6d5433'; ctx.lineWidth = 2;
+    ctx.fillStyle = '#7a5230';
+    ctx.fillRect(-56, -27, 34, 5); // the basket's shaded underside
+    ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 2;
     for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(-56, -38 + i * 6); ctx.lineTo(-22, -38 + i * 6); ctx.stroke(); }
+    ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 1.6;
+    roundRect(ctx, -56, -44, 34, 22, 3); ctx.stroke();
     ctx.fillStyle = '#b8452f'; ctx.beginPath(); ctx.arc(-46, -44, 4.5, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#7d9b4a'; ctx.beginPath(); ctx.arc(-36, -45, 5, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#a4713a'; ctx.beginPath(); ctx.arc(-28, -44, 4, 0, Math.PI * 2); ctx.fill();
@@ -184,28 +194,54 @@ function drawModules(ctx, c, modules) {
     ctx.fillStyle = '#2f2f33';
     roundRect(ctx, -12, -44, 16, 11, 3); ctx.fill();
     ctx.fillStyle = '#57575e'; ctx.fillRect(-12, -44, 16, 3);
+    ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 1.4;
+    roundRect(ctx, -12, -44, 16, 11, 3); ctx.stroke();
   }
-  // Side guard (near flank): lashed planks over the ribs.
+  // Side guard (near flank): five lashed planks over the ribs — heights and
+  // tones vary a little on purpose, with the shadow showing in the gaps.
   if (modules.guard) {
-    ctx.fillStyle = '#9c7c50';
-    for (let i = 0; i < 3; i++) { roundRect(ctx, -30 + i * 4, -6 + i * 11, 62, 8, 3); ctx.fill(); }
-    ctx.strokeStyle = '#6d5433'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(-24, -8); ctx.lineTo(-20, 26); ctx.moveTo(28, -8); ctx.lineTo(32, 26); ctx.stroke();
+    ctx.fillStyle = '#4a3018';
+    roundRect(ctx, -31, -7, 65, 33, 3); ctx.fill();
+    const plankTop = [0, 2, -1, 3, 1], plankBot = [1, -2, 2, 0, -1];
+    for (let i = 0; i < 5; i++) {
+      // A full value step darker than the flank behind it — the guard must
+      // separate from the body by light, not by outline alone.
+      ctx.fillStyle = i % 2 ? '#6f4a2a' : '#7d5732';
+      roundRect(ctx, -29 + i * 13, -5 + plankTop[i], 11, 29 + plankBot[i] - plankTop[i], 2.5); ctx.fill();
+      ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 1.4;
+      roundRect(ctx, -29 + i * 13, -5 + plankTop[i], 11, 29 + plankBot[i] - plankTop[i], 2.5); ctx.stroke();
+    }
+    ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-22, -8); ctx.lineTo(-19, 27); ctx.moveTo(24, -8); ctx.lineTo(27, 27); ctx.stroke();
   }
   ctx.restore();
 
   // Rain canopy (over the hollow): cream canvas on poles, pitched roof line.
   if (modules.canopy) {
-    ctx.strokeStyle = '#6d5433'; ctx.lineWidth = 3;
+    ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(-52, -26); ctx.lineTo(-52, -58);
     ctx.moveTo(34, -26); ctx.lineTo(34, -58);
     ctx.stroke();
+    // Pole joints: a dark knob where each pole meets the cloth.
+    ctx.fillStyle = '#3a2a18';
+    ctx.beginPath(); ctx.arc(-52, -57, 2.6, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(34, -57, 2.6, 0, Math.PI * 2); ctx.fill();
+    // The cloth has thickness: the same shape drawn once more, shifted down
+    // in the shade tone, so the edge is a band and not a cut line.
+    const clothPath = () => {
+      ctx.beginPath();
+      ctx.moveTo(-62, -56); ctx.lineTo(-9, -72); ctx.lineTo(44, -56); ctx.lineTo(44, -50); ctx.lineTo(-9, -65); ctx.lineTo(-62, -50);
+      ctx.closePath();
+    };
+    ctx.fillStyle = modules.coated ? '#b3a077' : '#c4b28a';
+    ctx.save(); ctx.translate(0, 4.5); clothPath(); ctx.fill(); ctx.restore();
     ctx.fillStyle = modules.coated ? '#d9c9a3' : '#e6dbc0';
-    ctx.beginPath();
-    ctx.moveTo(-62, -56); ctx.lineTo(-9, -72); ctx.lineTo(44, -56); ctx.lineTo(44, -50); ctx.lineTo(-9, -65); ctx.lineTo(-62, -50);
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = '#b7a67f'; ctx.lineWidth = 1.6; ctx.stroke();
+    clothPath(); ctx.fill();
+    ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 2.2; ctx.stroke();
+    // One highlight along the ridge — the light the cloth catches.
+    ctx.strokeStyle = 'rgba(246,239,219,0.75)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-58, -55.5); ctx.lineTo(-9, -70.5); ctx.lineTo(40, -55.5); ctx.stroke();
     if (modules.coated) { // resin sheen: two amber drip lines
       ctx.strokeStyle = '#c98a3d';
       ctx.beginPath(); ctx.moveTo(-40, -54); ctx.lineTo(-12, -64); ctx.moveTo(6, -62); ctx.lineTo(30, -54); ctx.stroke();
@@ -214,9 +250,10 @@ function drawModules(ctx, c, modules) {
     const lx = 30, ly = -38 + Math.sin(c.sway * 22) * 2;
     ctx.strokeStyle = '#4a4238'; ctx.lineWidth = 1.6;
     ctx.beginPath(); ctx.moveTo(34, -56); ctx.lineTo(lx, ly - 6); ctx.stroke();
-    ctx.fillStyle = '#f7b733';
+    ctx.fillStyle = '#ffb054';
     ctx.beginPath(); ctx.arc(lx, ly, 4.6, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#fff3c4';
+    ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 1.3; ctx.stroke();
+    ctx.fillStyle = '#ffd98f';
     ctx.beginPath(); ctx.arc(lx, ly, 2, 0, Math.PI * 2); ctx.fill();
     c.lampX = lx; c.lampY = ly;
   } else {
@@ -249,20 +286,30 @@ export function drawCreature(ctx, c, modules) {
   ctx.scale(1, 1 + breathe);
 
   // Tail tuft.
-  ctx.strokeStyle = '#5d5347'; ctx.lineWidth = 5;
   const tailSway = Math.sin(c.gait * 0.5 + 1) * (c.walking ? 6 : 2);
+  ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 7.4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-58, -8); ctx.quadraticCurveTo(-72, -2 + tailSway, -70, 10 + tailSway); ctx.stroke();
+  ctx.strokeStyle = '#6f5c3d'; ctx.lineWidth = 5;
   ctx.beginPath(); ctx.moveTo(-58, -8); ctx.quadraticCurveTo(-72, -2 + tailSway, -70, 10 + tailSway); ctx.stroke();
 
-  // Body: three shell plates over a warm stone flank.
-  ctx.fillStyle = '#8a7d6b';
+  // Body: three shell plates over a warm flank — one ramp of three tones,
+  // shadow gathered at the belly, one highlight along the back.
+  ctx.fillStyle = '#8f7c58';
   ctx.beginPath(); ctx.ellipse(0, 0, 62, 30, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#7a6e5d';
-  ctx.beginPath(); ctx.ellipse(2, 8, 58, 22, 0, 0, Math.PI * 2); ctx.fill();
-  const plateCols = ['#96887a', '#8d8071', '#96887a'];
+  ctx.fillStyle = '#6f5c3d';
+  ctx.beginPath(); ctx.ellipse(2, 9, 57, 21, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(176,154,114,0.55)';
+  ctx.beginPath(); ctx.ellipse(-2, -17, 44, 12, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.ellipse(0, 0, 62, 30, 0, 0, Math.PI * 2); ctx.stroke();
+  const plateCols = ['#ab9768', '#a08b64', '#ab9768'];
   for (let i = 0; i < 3; i++) {
+    // A shade crescent under each plate sells its thickness.
+    ctx.fillStyle = '#6f5c3d';
+    ctx.beginPath(); ctx.ellipse(-34 + i * 33, -13.5, 21, 13, -0.08, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = plateCols[i];
     ctx.beginPath(); ctx.ellipse(-34 + i * 33, -16, 21, 13, -0.08, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(60,52,42,0.35)'; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 1.5; ctx.stroke();
   }
   // Moss on the plates — it lives up there, little plants in the cracks.
   ctx.fillStyle = '#6f9150';
@@ -282,7 +329,7 @@ export function drawCreature(ctx, c, modules) {
     }
   }
   // Cargo frame: posts + crossbar in the back hollow.
-  ctx.strokeStyle = '#6d5433'; ctx.lineWidth = 4;
+  ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.moveTo(-48, -18); ctx.lineTo(-48, -30);
   ctx.moveTo(30, -18); ctx.lineTo(30, -30);
@@ -299,21 +346,32 @@ export function drawCreature(ctx, c, modules) {
   const headDrop = c.headDropSmooth;
   const headX = 62 + c.lookX * 4;
   const headY = -8 + headDrop + (c.headMode === 'eat' ? Math.abs(Math.sin(performance.now() / 130)) * 3 : 0);
-  ctx.strokeStyle = '#7a6e5d'; ctx.lineWidth = 13; ctx.lineCap = 'round';
+  // A soft shadow where the neck leaves the body — head and body read as
+  // two masses, not one blob. The neck itself is drawn in two passes.
+  ctx.fillStyle = 'rgba(58,42,24,0.28)';
+  ctx.beginPath(); ctx.ellipse(46, -6, 10, 13, 0.3, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 15.5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(44, -10); ctx.quadraticCurveTo(56, -8, headX - 8, headY + 2); ctx.stroke();
+  ctx.strokeStyle = '#7d6a48'; ctx.lineWidth = 13;
   ctx.beginPath(); ctx.moveTo(44, -10); ctx.quadraticCurveTo(56, -8, headX - 8, headY + 2); ctx.stroke();
   // Ear: perks up on alert/call.
   const earUp = c.headMode === 'alert' || c.headMode === 'look';
-  ctx.fillStyle = '#6d6152';
+  ctx.fillStyle = '#6f5c3d';
   ctx.save();
   ctx.translate(headX - 6, headY - 10);
   ctx.rotate(earUp ? -0.25 : 0.35);
   ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(5, -11); ctx.lineTo(10, 1); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 1.3; ctx.stroke();
   ctx.restore();
   // Head: rounded snout box.
-  ctx.fillStyle = '#8d8071';
+  ctx.fillStyle = '#97866a';
   roundRect(ctx, headX - 12, headY - 11, 30, 21, 8); ctx.fill();
-  ctx.fillStyle = '#7a6e5d';
+  ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 1.6;
+  roundRect(ctx, headX - 12, headY - 11, 30, 21, 8); ctx.stroke();
+  ctx.fillStyle = '#8d795a'; // the snout stays a step lighter than the keeper's cap beside it
   roundRect(ctx, headX + 4, headY - 5, 15, 12, 5); ctx.fill();
+  ctx.strokeStyle = '#3a2a18'; ctx.lineWidth = 1.2;
+  roundRect(ctx, headX + 4, headY - 5, 15, 12, 5); ctx.stroke();
   // Nostril + steam when worn out.
   ctx.fillStyle = '#4c443b';
   ctx.beginPath(); ctx.arc(headX + 15, headY + 1, 1.8, 0, Math.PI * 2); ctx.fill();
