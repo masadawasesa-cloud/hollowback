@@ -37,46 +37,50 @@ function nearestNode(w, kind, x, y) {
 export function stageShot(name) {
   const w = base();
   const c = w.creature, p = w.player;
-  if (name === 'cover') {
-    // Morning, day 1: gathering berries while the beast waits with roof + basket on.
+  if (name === 'gather') {
+    // Morning, day 1: hands on the berry bush — INSIDE the real 60-unit reach,
+    // ring nearly full, the bush shaking with bits coming loose.
     w.t = 34;
     w.modules.canopy = true; w.modules.basket = true;
     w.inv = { food: 3, wood: 4, fiber: 2, resin: 1, cooked: 0 };
     const bush = nearestNode(w, 'food', 430, 560);
-    p.x = bush.x - 30; p.y = bush.y + 16; p.face = 1;
-    p.gatherNode = bush; p.gatherT = 0.55;
+    p.x = bush.x - 36; p.y = bush.y + 12; p.face = 1;
+    p.gatherNode = bush; p.gatherT = 0.8;
+    bush.shakeT = 0.3;
+    for (let i = 0; i < 5; i++) w.particles.push({ x: bush.x + (i - 2) * 7, y: bush.y - 16 - (i % 3) * 5, vx: 0, vy: 0, t: 0.12 + i * 0.05, life: 0.6, col: i % 2 ? '#c93a2a' : '#93b25e' });
     p.aimA = 0.4;
     c.x = 400; c.y = 690; c.state = 'rest'; c.headMode = 'look'; c.lookX = -1;
-    p.x = Math.min(p.x, 470);
-    w.banner = { text: 'DAY 1 — REED BASIN', sub: 'Cross to the Broken Orchard before nightfall.', t: 99 };
-  } else if (name === 'build') {
-    // Beside the frame: the build row is open, two modules up, guard going next.
+  } else if (name === 'built') {
+    // The moment AFTER a real build: the Side Guard is on her flank, its
+    // materials spent, and the game's own build toast confirms it.
     w.t = 78;
-    w.modules.canopy = true; w.modules.rack = true;
-    w.inv = { food: 2, wood: 4, fiber: 3, resin: 2, cooked: 1 };
+    w.modules.canopy = true; w.modules.rack = true; w.modules.guard = true;
+    w.inv = { food: 2, wood: 0, fiber: 3, resin: 0, cooked: 1 };
     c.x = 430; c.y = 700; c.state = 'rest';
     p.x = 356; p.y = 742; p.face = 1; p.aimA = -0.2;
-    w.toast = { text: 'Side Guard next: 4 wood + 2 resin — stalkers slash softer', t: 99, good: true };
+    w.toast = { text: 'Built: Side Guard', t: 99, good: true };
   } else if (name === 'night') {
-    // Night: the stalker rustles, then crouches — the tell before the lunge.
+    // Night defence: the stalker crouches at the EDGE of the lamp light —
+    // close enough that its shape survives a thumbnail.
     w.t = DAY_SECONDS + 26;
     w.day = 1;
     w.modules.canopy = true; w.modules.basket = true; w.modules.guard = true;
     w.inv = { food: 2, wood: 3, fiber: 2, resin: 1, cooked: 0 };
     c.x = 420; c.y = 700; c.state = 'down'; c.headMode = 'alert'; c.condition = 78;
-    p.x = 505; p.y = 726; p.face = 1; p.hunger = 62; p.health = 84;
-    const sx = 640, sy = 700;
+    p.x = 508; p.y = 724; p.face = 1; p.hunger = 62; p.health = 84;
+    const sx = 594, sy = 704;
     w.stalkers.push({ x: sx, y: sy, state: 'tele', t: 0.9, hits: 0, fleeT: 0, face: -1 });
     p.aimA = Math.atan2(sy - p.y, sx - p.x);
-  } else if (name === 'final') {
-    // Day 3, rain, the last leg: everything built, the glasshouse in sight.
-    w.day = 3; w.t = 96; w.weather = 'rain'; w.leg = 2; w.nightsSurvived = 2;
+  } else if (name === 'journey') {
+    // Day 2 — a REAL rain day — after the first survived night: the last leg,
+    // everything built, the glasshouse in sight. A state normal play reaches.
+    w.day = 2; w.t = 44; w.weather = 'rain'; w.leg = 2; w.nightsSurvived = 1;
     w.modules = { canopy: true, rack: true, basket: true, guard: true, coated: true };
     w.inv = { food: 4, wood: 2, fiber: 2, resin: 1, cooked: 1 };
     w.stats = { gathered: 21, built: 5, fed: 4, repelled: 2, travelled: 2 };
-    c.x = 2050; c.y = 760; c.state = 'walk'; c.walking = true; c.speed = 47; c.dir = 1; c.condition = 71; c.fedToday = true;
-    p.x = 1968; p.y = 806; p.face = 1; p.aimA = 0.2; p.hunger = 74; p.health = 92;
-    w.banner = { text: 'DAY 3 — THE LAST LEG', sub: 'The Glasshouse is in sight. Keep each other alive.', t: 99 };
+    c.x = 2030; c.y = 760; c.state = 'walk'; c.walking = true; c.speed = 36; c.dir = 1; c.condition = 71; c.fedToday = true;
+    p.x = 1948; p.y = 806; p.face = 1; p.aimA = 0.2; p.hunger = 74; p.health = 92;
+    w.banner = { text: 'DAY 2 — THE LAST LEG', sub: 'Rain on the ridge — the Glasshouse is in sight. Keep each other alive.', t: 99 };
   }
   snap(w);
   return w;
