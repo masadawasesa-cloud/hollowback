@@ -63,9 +63,9 @@ addEventListener('keydown', e => {
   if (mode === 'title' && e.code === 'Enter') { mode = 'play'; world = createWorld(7); return; }
   if (mode === 'over' && e.code === 'KeyR') { mode = 'play'; world = createWorld(7); return; }
   if (mode !== 'play') return;
-  if (e.code === 'KeyC') { callCreature(world); return; }
+  if (e.code === 'KeyC') { if (world.player.steadying) world.player.steadyLatch = true; callCreature(world); return; }
   const id = KEYMAP[e.code];
-  if (id && ACTIONS[id]) ACTIONS[id](world);
+  if (id && ACTIONS[id]) { if (world.player.steadying) world.player.steadyLatch = true; ACTIONS[id](world); }
 });
 addEventListener('keyup', e => keys.delete(e.code));
 canvas.addEventListener('mousemove', e => { const p = toLogical(e); mouse.x = p.x; mouse.y = p.y; });
@@ -74,7 +74,7 @@ canvas.addEventListener('mousedown', e => {
   const p = toLogical(e);
   if (mode === 'play' && !paused && !frozen) { // a paused world does not answer clicks
     for (const a of layoutActions(world)) {
-      if (p.x >= a.x && p.x <= a.x + a.w && p.y >= a.y && p.y <= a.y + a.h) { ACTIONS[a.id](world); return; }
+      if (p.x >= a.x && p.x <= a.x + a.w && p.y >= a.y && p.y <= a.y + a.h) { if (world.player.steadying) world.player.steadyLatch = true; ACTIONS[a.id](world); return; }
     }
     jabQueued = true;
   }

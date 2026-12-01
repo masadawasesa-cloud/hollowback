@@ -4,7 +4,7 @@
 // verb, the key and the cost. If it matters, it is written on the screen.
 
 import { VIEW_W, VIEW_H } from './render.js';
-import { REST_POINTS, COSTS, DAY_SECONDS, phaseAt, capacity, carried, nearCreature, travelBlocker, headPos } from './world.js';
+import { REST_POINTS, COSTS, DAY_SECONDS, phaseAt, capacity, carried, nearCreature, travelBlocker, headPos, canSteady } from './world.js';
 
 const PHASE_LABEL = { morning: 'MORNING', midday: 'MIDDAY', dusk: 'DUSK', night: 'NIGHT' };
 const CREATURE_STATE = { rest: 'RESTING', walk: 'WALKING', down: 'SLEEPING' };
@@ -157,7 +157,13 @@ export function drawHUD(ctx, w, now) {
   // Context prompt.
   let prompt = '';
   if (p.gatherNode) prompt = `Gathering ${p.gatherNode.kind.toUpperCase()}…`;
-  else if (w.creature.woundT > 0 && Math.hypot(p.x - headPos(w).x, p.y - headPos(w).y) < 130) prompt = 'Hold E at her head — STEADY HER: the wound closes, but your spear rests';
+  else if (w.creature.woundT > 0 && Math.hypot(p.x - headPos(w).x, p.y - headPos(w).y) < 150) {
+    // The prompt reads the same predicate the simulation obeys — it never
+    // promises care the rules would refuse.
+    if (w.creature.state === 'walk') prompt = 'She must stop before you can steady her';
+    else if (!canSteady(w)) prompt = 'Move closer to her head — steady her wound';
+    else prompt = 'Hold E at her head — STEADY HER: the wound closes, but your spear rests';
+  }
   else if (w.creature.state === 'walk') prompt = 'Stay close — Hollowback waits if you fall behind';
   else if (nearCreature(w, 170)) prompt = 'C — call Hollowback · build on the frame below';
   else prompt = 'Hold E beside a bush, log, reeds or pine to gather';

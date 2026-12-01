@@ -64,7 +64,7 @@ export function createWorld(seed = 7) {
     player: {
       x: 240, y: 800, face: 0, moveA: 0, health: 100, hunger: 100,
       gatherT: 0, gatherNode: null, jabT: 0, hurtT: 0, wetT: 0,
-      walkPhase: 0, feedT: 0, feedA: 0, steadyT: 0, steadying: false,
+      walkPhase: 0, feedT: 0, feedA: 0, steadyT: 0, steadying: false, steadyLatch: false,
     },
     creature: createCreature(330, 730),
     frameRepaired: false,        // the cargo frame starts cracked — leg 1 is earned, not given
@@ -113,6 +113,18 @@ export function shelterLevel(w) {
   if (!w.modules.canopy || !nearCreature(w, 135)) return 0;
   if (w.modules.coated) return 2;
   return w.creature.state === 'walk' ? 0 : 1;
+}
+
+// STEADY HER has ONE predicate, shared by the simulation and the HUD prompt:
+// she is wounded, she is standing still, and you are close enough to her head
+// that the hand drawn on her neck can honestly reach it. Care is a contact,
+// not an aura — step in, or it does not count.
+export const STEADY_R = 64;
+export function canSteady(w) {
+  const c = w.creature;
+  if (c.woundT <= 0 || c.state === 'walk') return false;
+  const h = headPos(w);
+  return Math.hypot(w.player.x - h.x, w.player.y - h.y) < STEADY_R;
 }
 
 export function headPos(w) {
@@ -312,11 +324,19 @@ export function updateWorld(w, input, dt) {
 
   // STEADY HER: when she is wounded, holding E at her head is not gathering —
   // it is staying with her. Her wound closes three times as fast and her
-  // breathing settles, but your spear rests and your hands are hers: you
-  // cannot fight, gather or eat while you hold her. A choice, not a chore.
+  // breathing settles, but your spear rests and your hands are hers.
+  // The care policy has one source of truth: moving, jabbing or using
+  // anything releases the hold FIRST, and the hold stays released
+  // (steadyLatch) until E is let go and taken up again on purpose. A jab
+  // already in flight dies the moment care begins — the spear is set down,
+  // not swung by a ghost. A choice, not a chore.
   const hp0 = headPos(w);
-  p.steadying = !!(input.interact && c.woundT > 0 && c.state !== 'walk'
-    && Math.hypot(p.x - hp0.x, p.y - hp0.y) < 110);
+  const moving = !!(mvx || mvy);
+  if (!input.interact) p.steadyLatch = false;
+  if (moving && (p.steadying || (input.interact && canSteady(w)))) p.steadyLatch = true;
+  if (input.jab && p.steadying) p.steadyLatch = true;
+  p.steadying = !!(input.interact && !p.steadyLatch && !moving && canSteady(w));
+  if (p.steadying && p.jabT > 0) p.jabT = 0;
   if (p.steadying) {
     p.steadyT += dt;
     p.gatherNode = null;
