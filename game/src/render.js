@@ -156,11 +156,14 @@ function drawPlayer(ctx, w, now) {
   const jabA = jabbing && p.jabA !== undefined ? p.jabA : p.aimA;
   let lunge = 0;
   if (jabbing) {
+    // Deeper shape: a real pull-back, a hard drive, a recovery that takes
+    // its time coming back — the body throws the spear, not just the arm.
     const t = 0.45 - p.jabT;
-    lunge = t < 0.08 ? -3 * (t / 0.08) : t < 0.21 ? -3 + (t - 0.08) / 0.13 * 8.5 : Math.max(0, 5.5 - (t - 0.21) / 0.24 * 5.5);
+    lunge = t < 0.08 ? -4.5 * (t / 0.08) : t < 0.21 ? -4.5 + (t - 0.08) / 0.13 * 12 : Math.max(0, 7.5 - (t - 0.21) / 0.24 * 7.5);
   }
   if (Math.abs(lunge) > 0.2) ctx.translate(Math.cos(jabA) * lunge, Math.sin(jabA) * lunge * 0.5);
-  if (jabbing) ctx.rotate(Math.sin(jabA) * 0.10); // the body's line backs the spear's direction
+  if (jabbing) ctx.rotate(Math.sin(jabA) * 0.15); // the body's line backs the spear's direction
+  if (p.steadyT > 0) ctx.translate(0, 1.5); // staying with her lowers you to her
   // The keeper's scarf streams against the facing — direction you can read
   // at thumbnail size, whichever way the body is working.
   const sDir = jabbing ? (Math.cos(jabA) >= 0 ? 1 : -1) : (p.face || 1);
@@ -192,7 +195,8 @@ function drawPlayer(ctx, w, now) {
   ctx.beginPath(); ctx.arc(0, -21, 6.6, Math.PI, Math.PI * 2); ctx.fill();
   ctx.fillRect(-6.6, -21.5, 13.2, 2.4);
   // Spear arm toward the aim — or the locked jab direction while lunging.
-  const a = jabA;
+  // While steadying her, the spear rests, angled down: your hands are busy.
+  const a = p.steadyT > 0 ? (sDir > 0 ? 0.6 : Math.PI - 0.6) : jabA;
   ctx.strokeStyle = '#d9a877'; ctx.lineWidth = 4;
   ctx.beginPath(); ctx.moveTo(3, -8); ctx.lineTo(3 + Math.cos(a) * 9, -8 + Math.sin(a) * 9); ctx.stroke();
   const jab = lunge * 1.9;
@@ -207,7 +211,13 @@ function drawPlayer(ctx, w, now) {
   // The free arm works too: it swings against the legs, reaches for the
   // plant while gathering, and offers the food when feeding.
   ctx.strokeStyle = '#d9a877'; ctx.lineWidth = 3.6;
-  if (gathering) {
+  if (p.steadyT > 0) {
+    // The free hand rests on her neck and stays there — care, held.
+    const hx = 2 + Math.cos(p.feedA) * 14, hy = -7 + Math.sin(p.feedA) * 11;
+    ctx.beginPath(); ctx.moveTo(2, -8); ctx.lineTo(hx, hy); ctx.stroke();
+    ctx.fillStyle = '#d9a877';
+    ctx.beginPath(); ctx.arc(hx, hy, 2.6, 0, Math.PI * 2); ctx.fill();
+  } else if (gathering) {
     const ga = Math.atan2(p.gatherNode.y - p.y, p.gatherNode.x - p.x);
     const hx = -2 + Math.cos(ga) * 12, hy = -6 + Math.sin(ga) * 10 + 2;
     ctx.beginPath(); ctx.moveTo(-2, -8); ctx.lineTo(hx, hy); ctx.stroke();
@@ -229,11 +239,23 @@ function drawPlayer(ctx, w, now) {
   ctx.restore();
 }
 
-function drawStalker(ctx, s, now) {
+// Telegraph sight-lines are collected in world space but drawn AFTER the
+// night pass (see drawWorld): a warning the darkness swallows is no warning.
+const teleLines = [];
+
+function drawStalker(ctx, s, w, now) {
+  // The telegraph declares its target: a thin coral sight-line from its eyes
+  // to the one it means to hit. You are never killed by a secret.
+  if (s.state === 'tele' && w) {
+    const tgt = s.target === 'creature'
+      ? { x: w.creature.x + 56 * w.creature.dir, y: w.creature.y - 4 }
+      : { x: w.player.x, y: w.player.y - 8 };
+    teleLines.push({ x1: s.x + 22 * (s.face || 1), y1: s.y - 4, x2: tgt.x, y2: tgt.y, now });
+  }
   ctx.save();
   ctx.translate(s.x, s.y);
   if (s.state === 'tele') ctx.translate((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2);
-  if (s.state === 'stagger') ctx.translate(Math.sin(now / 25) * 2 * Math.min(1, s.t), 0); // the hit still rings through it
+  if (s.state === 'stagger') { ctx.translate(Math.sin(now / 25) * 2 * Math.min(1, s.t), 0); ctx.rotate(((s.kx || 0) >= 0 ? 1 : -1) * 0.12 * Math.min(1, s.t)); } // the hit still rings through it — and tips it
   ctx.scale(s.face || 1, 1);
   if (s.state === 'lunge') ctx.scale(1.13, 0.94); // the whole body commits to the leap
   if (s.state === 'tele') ctx.scale(1.07, 0.92); // braced wide and low — a different silhouette from stalking
@@ -260,8 +282,9 @@ function drawStalker(ctx, s, now) {
     else if (s.state === 'stagger') { fx = lx + (i % 2 ? 3 : -2); }
     ctx.beginPath(); ctx.moveTo(lx, 7); ctx.lineTo(fx, fy); ctx.stroke();
   });
-  // The tell: coral eyes. In stalk they are all you see of it.
-  const eyeGlow = s.state === 'stalk' ? 0.75 : 1;
+  // The tell: coral eyes. In stalk they are all you see of it; in the lurk
+  // they are dimmer still — a rumour of a hunter at the light's edge.
+  const eyeGlow = s.state === 'stalk' ? 0.75 : s.state === 'lurk' ? 0.5 : 1;
   ctx.fillStyle = `rgba(255,83,100,${eyeGlow})`;
   ctx.beginPath(); ctx.arc(28, -5 + crouch, 2.3, 0, Math.PI * 2); ctx.fill();
   ctx.beginPath(); ctx.arc(21, -5 + crouch, 2, 0, Math.PI * 2); ctx.fill();
@@ -269,9 +292,16 @@ function drawStalker(ctx, s, now) {
     ctx.fillStyle = '#e8e2d4';
     for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(31 + i * 3, 0); ctx.lineTo(32.4 + i * 3, 3.6); ctx.lineTo(33.6 + i * 3, 0); ctx.fill(); }
   }
+  // The frame a spear lands: the whole body flashes pale for a breath.
+  if (s.flashT > 0) {
+    ctx.fillStyle = `rgba(240,238,228,${(s.flashT / 0.1) * 0.38})`;
+    ctx.beginPath(); ctx.ellipse(0, crouch, 30, 10.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(24, -3 + crouch, 12, 7.6, 0, 0, Math.PI * 2); ctx.fill();
+  }
   ctx.restore();
-  // Rustling grass at the telegraph — sound you can see.
-  if (s.state === 'tele' || s.state === 'stalk') {
+  // Rustling grass at the telegraph — sound you can see. The lurk rustles
+  // too, wider and slower: the night clearing its throat.
+  if (s.state === 'tele' || s.state === 'stalk' || s.state === 'lurk') {
     ctx.strokeStyle = 'rgba(125,155,74,0.8)'; ctx.lineWidth = 2;
     for (let i = 0; i < 5; i++) {
       const gx = s.x + (i - 2) * 13, gy = s.y + 12;
@@ -310,6 +340,7 @@ export function drawWorld(ctx, w, now) {
   const cam = cameraFor(w);
   const phase = phaseAt(w);
   const dark = darknessAt(w);
+  teleLines.length = 0;
   ctx.save();
   ctx.translate(-cam.x, -cam.y);
 
@@ -425,7 +456,7 @@ export function drawWorld(ctx, w, now) {
   const drawables = [
     { y: w.creature.y + 30, fn: () => drawCreature(ctx, w.creature, w.modules) },
     { y: w.player.y + 10, fn: () => drawPlayer(ctx, w, now) },
-    ...w.stalkers.map(s => ({ y: s.y + 8, fn: () => drawStalker(ctx, s, now) })),
+    ...w.stalkers.map(s => ({ y: s.y + 8, fn: () => drawStalker(ctx, s, w, now) })),
   ].sort((a, b) => a.y - b.y);
   for (const d of drawables) d.fn();
 
@@ -436,6 +467,17 @@ export function drawWorld(ctx, w, now) {
     ctx.fillRect(pt.x - 1.6, pt.y - 1.6, 3.2, 3.2);
   }
   ctx.globalAlpha = 1;
+  // While you steady her, the wound closes in the open: an amber ring over
+  // her head, filling as the wound's remaining time drains away.
+  if (w.creature.woundT > 0 && w.creature.woundMax > 0 && w.player.steadyT > 0) {
+    const c = w.creature;
+    const hx = c.x + 62 * c.dir, hy = c.y - 48;
+    const frac = 1 - w.creature.woundT / w.creature.woundMax;
+    ctx.strokeStyle = 'rgba(30,26,20,0.55)'; ctx.lineWidth = 4.4;
+    ctx.beginPath(); ctx.arc(hx, hy, 11, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#f4c64e'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(hx, hy, 11, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2); ctx.stroke();
+  }
   // Rain dripping off the canopy edge — the roof's benefit you can see.
   if (w.weather === 'rain' && w.modules.canopy) {
     const c = w.creature;
@@ -491,6 +533,15 @@ export function drawWorld(ctx, w, now) {
       gr.addColorStop(0, 'rgba(247,183,51,0.20)'); gr.addColorStop(1, 'rgba(247,183,51,0)');
       ctx.fillStyle = gr; ctx.fillRect(lx - 120, ly - 120, 240, 240);
     }
+  }
+  // Telegraph sight-lines, on top of the night: the one readable warning.
+  for (const L of teleLines) {
+    ctx.strokeStyle = `rgba(255,83,100,${0.42 + Math.sin(L.now / 45) * 0.15})`;
+    ctx.lineWidth = 1.8; ctx.setLineDash([5, 5]);
+    ctx.beginPath(); ctx.moveTo(L.x1 - cam.x, L.y1 - cam.y); ctx.lineTo(L.x2 - cam.x, L.y2 - cam.y); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(255,83,100,0.85)';
+    ctx.beginPath(); ctx.arc(L.x2 - cam.x, L.y2 - cam.y, 3.2, 0, Math.PI * 2); ctx.fill();
   }
   // Vignette — mood without muting colour.
   const vg = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.42, VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.95);

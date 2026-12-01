@@ -69,7 +69,7 @@ export function updateCreature(c, dt, player, fx) {
   // Condition shows in the head before it shows in any bar: upright and easy
   // when she is well, sagging as she wears down.
   const sag = c.condition < 35 ? 9 : c.condition < 60 ? 4 : 0;
-  const headTarget = c.headMode === 'eat' ? 22 : c.headMode === 'sleep' ? 26 : c.headMode === 'alert' ? -4 : 4 + sag;
+  const headTarget = c.headMode === 'eat' ? 22 : c.headMode === 'sleep' ? 26 : c.headMode === 'alert' ? -4 : c.headMode === 'calm' ? 15 : 4 + sag;
   c.headDropSmooth += (headTarget - c.headDropSmooth) * Math.min(1, dt * 5);
 
   // Foot planting: a planted foot stays where it landed while the body travels
@@ -322,10 +322,13 @@ export function drawCreature(ctx, c, modules) {
     ctx.fillStyle = 'rgba(230,230,220,0.35)';
     ctx.beginPath(); ctx.arc(headX + 22, headY - 2 - (1.6 - c.steamT) * 8, 3.4, 0, Math.PI * 2); ctx.fill();
   }
-  // Eye: gentle, blinks; a worried arc when condition is low.
+  // Eye: gentle, blinks; a worried arc when condition is low. While she is
+  // being steadied it goes half-mast — trust, drawn as one soft arc.
   const eyeOpen = c.blink > 0 && c.headMode !== 'sleep';
   ctx.strokeStyle = '#2e2a24'; ctx.lineWidth = 2;
-  if (eyeOpen) {
+  if (c.headMode === 'calm') {
+    ctx.beginPath(); ctx.arc(headX + 2, headY - 4.5, 3.6, Math.PI * 0.12, Math.PI * 0.88); ctx.stroke();
+  } else if (eyeOpen) {
     ctx.fillStyle = '#2e2a24';
     ctx.beginPath(); ctx.arc(headX + 2, headY - 2, 2.6, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#fff';

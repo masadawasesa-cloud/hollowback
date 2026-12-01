@@ -65,6 +65,8 @@ export const sfx = {
   rustle() { noise(0.35, 0.1, 1800); noise(0.3, 0.08, 1500, 0.2); },
   screech() { tone(1150, 0.28, 'sawtooth', 0.07, -700); },
   hit() { noise(0.09, 0.2, 500); tone(90, 0.12, 'sine', 0.16, -30); },
+  kill() { noise(0.12, 0.22, 380); tone(70, 0.22, 'sine', 0.2, -25); tone(196, 0.1, 'triangle', 0.06, -60, 0.02); },
+  calm() { tone(196, 0.5, 'sine', 0.045, -20); tone(147, 0.6, 'sine', 0.038, -10, 0.18); },
   jab() { noise(0.07, 0.1, 2600); },
   hurt() { tone(220, 0.18, 'triangle', 0.12, -120); },
   dawn() { tone(660, 0.1, 'sine', 0.06, 120); tone(880, 0.12, 'sine', 0.06, 80, 0.12); },

@@ -157,6 +157,7 @@ export function drawHUD(ctx, w, now) {
   // Context prompt.
   let prompt = '';
   if (p.gatherNode) prompt = `Gathering ${p.gatherNode.kind.toUpperCase()}…`;
+  else if (w.creature.woundT > 0 && Math.hypot(p.x - headPos(w).x, p.y - headPos(w).y) < 130) prompt = 'Hold E at her head — STEADY HER: the wound closes, but your spear rests';
   else if (w.creature.state === 'walk') prompt = 'Stay close — Hollowback waits if you fall behind';
   else if (nearCreature(w, 170)) prompt = 'C — call Hollowback · build on the frame below';
   else prompt = 'Hold E beside a bush, log, reeds or pine to gather';

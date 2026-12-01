@@ -64,7 +64,7 @@ export function createWorld(seed = 7) {
     player: {
       x: 240, y: 800, face: 0, moveA: 0, health: 100, hunger: 100,
       gatherT: 0, gatherNode: null, jabT: 0, hurtT: 0, wetT: 0,
-      walkPhase: 0, feedT: 0, feedA: 0,
+      walkPhase: 0, feedT: 0, feedA: 0, steadyT: 0, steadying: false,
     },
     creature: createCreature(330, 730),
     frameRepaired: false,        // the cargo frame starts cracked — leg 1 is earned, not given
@@ -81,11 +81,14 @@ export function createWorld(seed = 7) {
     stats: { gathered: 0, built: 0, fed: 0, repelled: 0, travelled: 0 },
     over: null,                  // { win, cause } once the run ends
     stalkerTimer: 14,
+    calmT: 0,                    // after a hit lands, the night holds its breath: no new hunters while you mend
     msg: '',
   };
   w.creature.state = 'rest';
   w.creature.condition = 72; // the rescue left her hurt and the frame cracked
   w.creature.woundT = 0;      // a stalker's slash leaves a wound: no recovery until it closes
+  w.creature.woundMax = 0;    // the wound's full length when it was dealt (for the steadying ring)
+  w.creature.steadyGain = 0;  // condition regained by steadying this wound (capped — help is not a refill)
   return w;
 }
 
@@ -290,6 +293,7 @@ export function updateWorld(w, input, dt) {
   if (w.toast && (w.toast.t -= dt) <= 0) w.toast = null;
   if (w.flareT > 0) w.flareT -= dt;
   if (w.cookSmokeT > 0) w.cookSmokeT -= dt;
+  if (w.calmT > 0) w.calmT -= dt;
 
   // Player movement.
   const mvx = (input.right ? 1 : 0) - (input.left ? 1 : 0);
@@ -306,9 +310,35 @@ export function updateWorld(w, input, dt) {
   if (p.feedT > 0) p.feedT -= dt;
   p.aimA = Math.atan2(input.aimY - p.y, input.aimX - p.x);
 
+  // STEADY HER: when she is wounded, holding E at her head is not gathering —
+  // it is staying with her. Her wound closes three times as fast and her
+  // breathing settles, but your spear rests and your hands are hers: you
+  // cannot fight, gather or eat while you hold her. A choice, not a chore.
+  const hp0 = headPos(w);
+  p.steadying = !!(input.interact && c.woundT > 0 && c.state !== 'walk'
+    && Math.hypot(p.x - hp0.x, p.y - hp0.y) < 110);
+  if (p.steadying) {
+    p.steadyT += dt;
+    p.gatherNode = null;
+    p.gatherT = Math.max(0, p.gatherT - dt * 3);
+    c.woundT = Math.max(0, c.woundT - dt * 2.0); // on top of the natural close below
+    if (c.steadyGain < 6) {
+      const g = Math.min(6 - c.steadyGain, 0.55 * dt);
+      c.condition = Math.min(100, c.condition + g); c.steadyGain += g;
+    }
+    c.headMode = 'calm'; c.headT = 0.35;
+    c.lookX = p.x >= c.x ? 1 : -1;
+    p.feedA = Math.atan2(hp0.y - p.y, hp0.x - p.x);
+    if (!c.steadyToast && p.steadyT > 0.35) {
+      c.steadyToast = true;
+      toast(w, 'You steady her — her breathing slows, the wound closes');
+    }
+    if (Math.floor(p.steadyT / 0.9) !== Math.floor((p.steadyT - dt) / 0.9)) sfx.calm();
+  } else p.steadyT = 0;
+
   // Gathering: hold E beside a node.
   p.gatherNode = null;
-  if (input.interact) {
+  if (input.interact && !p.steadying) {
     let best = null, bd = 60;
     for (const n of w.nodes) {
       if (n.amount <= 0) continue;
@@ -334,7 +364,7 @@ export function updateWorld(w, input, dt) {
   // Spear jab: the direction locks when the jab starts, damage lands only in
   // the contact phase, along the spear's cone — position is a real decision.
   if (p.jabT > 0) p.jabT -= dt;
-  if (input.jab && p.jabT <= 0) {
+  if (input.jab && p.jabT <= 0 && !p.steadying) { // steadying her means the spear rests
     p.jabT = 0.45; p.jabA = p.aimA; p.jabId = (p.jabId || 0) + 1; sfx.jab();
   }
   if (p.jabT > 0.24 && p.jabT <= 0.37) { // contact phase: after the 80 ms wind-up, before recovery
@@ -350,10 +380,17 @@ export function updateWorld(w, input, dt) {
       s.lastJab = p.jabId;
       const cxp = p.x + Math.cos(p.jabA) * 44, cyp = p.y + Math.sin(p.jabA) * 44;
       for (let i = 0; i < 7; i++) w.particles.push({ x: cxp, y: cyp, vx: Math.cos(p.jabA + (Math.random() - 0.5)) * (60 + Math.random() * 90), vy: Math.sin(p.jabA + (Math.random() - 0.5)) * (60 + Math.random() * 90) - 24, t: 0, life: 0.34, col: '#ffd98a' });
-      w.hitstop = 0.045;
-      w.stats.repelled++; sfx.hit();
-      if (s.state === 'stagger') { s.dead = true; w.inv.food = Math.min(99, w.inv.food + 1); toast(w, 'Stalker down — its meat is food, if you are desperate'); }
-      else { s.state = 'stagger'; s.t = 1.15; s.hits = 1; toast(w, 'Staggered — strike again, now!'); }
+      // The body answers the spear: a hard jolt back along the blow, lit for
+      // a frame — sharp but short, so the follow-up strike stays honest.
+      s.kx = Math.cos(p.jabA) * 120; s.ky = Math.sin(p.jabA) * 120; s.flashT = 0.1;
+      w.stats.repelled++;
+      if (s.state === 'stagger') {
+        s.dead = true; w.hitstop = 0.095; sfx.kill();
+        w.inv.food = Math.min(99, w.inv.food + 1); toast(w, 'Stalker down — its meat is food, if you are desperate');
+      } else {
+        s.state = 'stagger'; s.t = 1.15; s.hits = 1; w.hitstop = 0.055; sfx.hit();
+        toast(w, 'Staggered — strike again, now!');
+      }
     }
   }
   // Impact sparks live and die fast.
@@ -417,43 +454,60 @@ export function updateWorld(w, input, dt) {
 
   // Reedstalkers: night hunters with a readable tell.
   const nightActive = dark > 0.5;
-  if (nightActive) {
+  if (nightActive && w.calmT <= 0) { // a landed hit buys a breath — no new hunters while you mend
     w.stalkerTimer -= dt * (w.cookSmokeT > 0 ? 1.7 : 1);
     if (w.stalkerTimer <= 0 && w.stalkers.length < 2) {
       w.stalkerTimer = 24 + Math.random() * 8;
       const a = Math.random() * Math.PI * 2;
       const d = 330 + Math.random() * 120;
+      // The night announces itself first: a lurk at the light's edge — eyes
+      // and moving grass — before anything approaches. A sign, then a hunter.
       w.stalkers.push({
         x: Math.max(40, Math.min(WORLD_W - 40, p.x + Math.cos(a) * d)),
         y: Math.max(70, Math.min(WORLD_H - 40, p.y + Math.sin(a) * d)),
-        state: 'stalk', t: 2 + Math.random() * 2, hits: 0, fleeT: 0, face: 1,
+        state: 'lurk', t: 2.4 + Math.random() * 0.8, hits: 0, fleeT: 0, face: 1,
       });
+      sfx.rustle();
+      if (nearCreature(w, 999)) { c.headMode = 'alert'; c.headT = 1.4; }
     }
   }
   for (const s of w.stalkers) {
     s.t -= dt;
+    if (s.flashT > 0) s.flashT -= dt;
     const dp = Math.hypot(p.x - s.x, p.y - s.y);
     const dc = Math.hypot(c.x - s.x, c.y - s.y);
     const bait = w.baits.find(b => Math.hypot(b.x - s.x, b.y - s.y) < 250);
-    if (s.state === 'stalk') {
+    if (s.state === 'lurk') {
+      // Present but not yet hunting: it watches, and you can watch it back.
+      s.face = (dp < dc ? p.x : c.x) >= s.x ? 1 : -1;
+      if (s.t <= 0) { s.state = 'stalk'; s.t = 2 + Math.random() * 2; }
+    } else if (s.state === 'stalk') {
       const goal = bait || (dp < dc ? p : c);
       const gd = Math.hypot(goal.x - s.x, goal.y - s.y);
       if (gd > (bait ? 18 : 120)) { s.x += (goal.x - s.x) / gd * 34 * dt; s.y += (goal.y - s.y) / gd * 34 * dt; s.face = goal.x >= s.x ? 1 : -1; }
       else if (bait) { s.state = 'eat'; s.t = 4; const i = w.baits.indexOf(bait); w.baits.splice(i, 1); }
-      else if (s.t <= 0) { s.state = 'tele'; s.t = 0.9; sfx.rustle(); if (nearCreature(w, 999)) { c.headMode = 'alert'; c.headT = 1.2; } }
+      else if (s.t <= 0) {
+        s.state = 'tele'; s.t = 0.9;
+        // The target is chosen NOW, in the open — the telegraph declares who
+        // it means to hit, and the render draws that intention for you.
+        s.target = dp < dc ? 'player' : 'creature';
+        sfx.rustle(); if (nearCreature(w, 999)) { c.headMode = 'alert'; c.headT = 1.2; }
+      }
     } else if (s.state === 'tele') {
-      if (s.t <= 0) { s.state = 'lunge'; s.t = 0.55; const goal = dp < dc ? p : c; s.vx = (goal.x - s.x) / Math.max(1, Math.hypot(goal.x - s.x, goal.y - s.y)) * 330; s.vy = (goal.y - s.y) / Math.max(1, Math.hypot(goal.x - s.x, goal.y - s.y)) * 330; s.face = s.vx >= 0 ? 1 : -1; sfx.screech(); }
+      if (s.t <= 0) { s.state = 'lunge'; s.t = 0.55; const goal = s.target === 'creature' ? c : p; s.vx = (goal.x - s.x) / Math.max(1, Math.hypot(goal.x - s.x, goal.y - s.y)) * 330; s.vy = (goal.y - s.y) / Math.max(1, Math.hypot(goal.x - s.x, goal.y - s.y)) * 330; s.face = s.vx >= 0 ? 1 : -1; sfx.screech(); }
     } else if (s.state === 'lunge') {
       s.x += s.vx * dt; s.y += s.vy * dt;
       if (dp < 30 && p.hurtT <= 0) {
         const blunted = w.modules.guard && nearCreature(w, 200);
         p.health = Math.max(0, p.health - (blunted ? 11 : 16));
-        p.hurtT = 1.1; sfx.hurt(); toast(w, blunted ? 'The Side Guard blunts the rake!' : 'The Reedstalker raked you!', false);
+        p.hurtT = 1.1; w.calmT = Math.max(w.calmT, 7); sfx.hurt(); toast(w, blunted ? 'The Side Guard blunts the rake!' : 'The Reedstalker raked you!', false);
         s.state = 'flee'; s.fleeT = 1.8;
       } else if (dc < 56) {
         const turned = w.modules.guard;
         c.condition = Math.max(0, c.condition - (turned ? 6 : 12));
         c.woundT = turned ? 20 : 45; // the guard shortens the wound as well as the cut
+        c.woundMax = c.woundT; c.steadyGain = 0; c.steadyToast = false;
+        w.calmT = Math.max(w.calmT, 7);
         sfx.hit(); toast(w, turned ? 'The Side Guard turns the slash — a shallow cut' : 'It slashed at Hollowback — she is wounded!', false);
         s.state = 'flee'; s.fleeT = 1.8;
       }
@@ -461,7 +515,11 @@ export function updateWorld(w, input, dt) {
     } else if (s.state === 'eat') {
       if (s.t <= 0) s.dead = true; // fed and gone
     } else if (s.state === 'stagger') {
-      // Reeling from the first hit — the one honest moment to finish it.
+      // Reeling from the first hit — knocked back, the one honest moment to finish it.
+      if (s.kx || s.ky) {
+        s.x += s.kx * dt; s.y += s.ky * dt;
+        const damp = Math.exp(-10 * dt); s.kx *= damp; s.ky *= damp;
+      }
       if (s.t <= 0) { s.state = 'flee'; s.fleeT = 1.8; }
     } else if (s.state === 'flee') {
       const away = Math.atan2(s.y - p.y, s.x - p.x);
