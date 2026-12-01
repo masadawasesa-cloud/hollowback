@@ -3,7 +3,7 @@
 // window.__hb so an automated playthrough can pose the beast for the
 // animation gate: walking, called, eating, lying down.
 
-import { createWorld, REST_POINTS, DAY_SECONDS } from './world.js';
+import { createWorld, REST_POINTS, DAY_SECONDS, travelBlocker } from './world.js';
 
 function base() {
   const w = createWorld(7);
@@ -16,6 +16,11 @@ function snap(w) {
   const c = w.creature;
   c.downSmooth = c.state === 'down' ? 13 : 0;
   c.headDropSmooth = c.headMode === 'eat' ? 22 : c.headMode === 'sleep' ? 26 : c.headMode === 'alert' ? -4 : 4;
+  c.dipT = 0; c.settleT = 0;
+  c.walkT = c.state === 'walk' ? 2 : 0;
+  c.lean = c.state === 'walk' ? 0.05 : 0;
+  c.bobNow = c.state === 'walk' ? Math.abs(Math.sin(c.gait)) * -3 : 0;
+  c.cargoLag = c.bobNow;
   c.plants = null; // the draw pass plants the feet at their homes for this pose
 }
 
@@ -65,7 +70,7 @@ export function stageShot(name) {
     p.aimA = Math.atan2(sy - p.y, sx - p.x);
   } else if (name === 'final') {
     // Day 3, rain, the last leg: everything built, the glasshouse in sight.
-    w.day = 3; w.t = 96; w.weather = 'rain'; w.leg = 2;
+    w.day = 3; w.t = 96; w.weather = 'rain'; w.leg = 2; w.nightsSurvived = 2;
     w.modules = { canopy: true, rack: true, basket: true, guard: true, coated: true };
     w.inv = { food: 4, wood: 2, fiber: 2, resin: 1, cooked: 1 };
     w.stats = { gathered: 21, built: 5, fed: 4, repelled: 2, travelled: 2 };
@@ -101,7 +106,8 @@ export function exposeHooks(api) {
     state() {
       const w = api.world;
       return JSON.stringify({
-        day: w.day, t: Math.round(w.t), leg: w.leg, over: w.over,
+        day: w.day, t: Math.round(w.t), leg: w.leg, over: w.over, won: !!(w.over && w.over.win),
+        nights: w.nightsSurvived, blocker: travelBlocker(w),
         player: { x: Math.round(w.player.x), y: Math.round(w.player.y), hp: Math.round(w.player.health), hunger: Math.round(w.player.hunger) },
         creature: { x: Math.round(w.creature.x), y: Math.round(w.creature.y), cond: Math.round(w.creature.condition), state: w.creature.state, head: w.creature.headMode },
         inv: w.inv, modules: w.modules, stalkers: w.stalkers.length,

@@ -36,7 +36,7 @@ for (let i = 0; i < 900; i++) specks.push({ x: rnd() * WORLD_W, y: rnd() * WORLD
 const lightCanvas = document.createElement('canvas');
 lightCanvas.width = VIEW_W; lightCanvas.height = VIEW_H;
 
-let playerWalk = 0, lastPX = 0, lastPY = 0;
+let lastPX = 0, lastPY = 0;
 const rainDrops = Array.from({ length: 130 }, () => ({ x: Math.random() * VIEW_W, y: Math.random() * VIEW_H, s: 500 + Math.random() * 300 }));
 
 export function cameraFor(w) {
@@ -52,12 +52,12 @@ function blade(ctx, x, y, h, lean, col) {
   ctx.stroke();
 }
 
-function drawClump(ctx, cl, sway) {
+function drawClump(ctx, cl, sway, bend = 0) {
   const base = cl.tall ? 30 : 20;
   for (let i = 0; i < 7; i++) {
     const off = (i - 3) * 3.4;
     const h = base + ((cl.seed * (i + 3)) % 13);
-    const lean = Math.sin(sway + cl.seed + i) * 2.4 + (i - 3) * 0.8;
+    const lean = Math.sin(sway + cl.seed + i) * 2.4 + (i - 3) * 0.8 + bend;
     blade(ctx, cl.x + off, cl.y, h, lean, i % 2 ? '#5c7d3c' : '#6d9150');
   }
   if (cl.tall) { // seed head
@@ -70,7 +70,8 @@ function drawNode(ctx, n, now) {
   const dim = n.amount <= 0;
   ctx.save();
   ctx.globalAlpha = dim ? 0.35 : 1;
-  ctx.translate(n.x, n.y);
+  const shake = n.shakeT > 0 ? Math.sin(n.shakeT * 45) * 2.6 * (n.shakeT / 0.45) : 0;
+  ctx.translate(n.x + shake, n.y);
   ctx.fillStyle = 'rgba(10,14,10,0.25)';
   ctx.beginPath(); ctx.ellipse(0, 6, 20, 6, 0, 0, Math.PI * 2); ctx.fill();
   if (n.kind === 'food') {
@@ -86,11 +87,18 @@ function drawNode(ctx, n, now) {
       ctx.beginPath(); ctx.arc(-3, -19, 1.2, 0, Math.PI * 2); ctx.fill();
     }
   } else if (n.kind === 'wood') {
-    ctx.strokeStyle = '#8a6b42'; ctx.lineCap = 'round';
-    ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(-18, 2); ctx.lineTo(14, -4); ctx.stroke();
-    ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(-12, 8); ctx.lineTo(18, 3); ctx.stroke();
-    ctx.strokeStyle = '#a98f56'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(8, -10); ctx.lineTo(16, -16); ctx.stroke();
+    if (dim) { // taken wood leaves a stump, not a ghost
+      ctx.fillStyle = '#6d5136';
+      ctx.fillRect(-5, -4, 10, 10);
+      ctx.fillStyle = '#a98f56';
+      ctx.beginPath(); ctx.ellipse(0, -4, 5, 2.2, 0, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.strokeStyle = '#8a6b42'; ctx.lineCap = 'round';
+      ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(-18, 2); ctx.lineTo(14, -4); ctx.stroke();
+      ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(-12, 8); ctx.lineTo(18, 3); ctx.stroke();
+      ctx.strokeStyle = '#a98f56'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(8, -10); ctx.lineTo(16, -16); ctx.stroke();
+    }
   } else if (n.kind === 'fiber') {
     for (let i = 0; i < 9; i++) {
       const off = (i - 4) * 3.6;
@@ -117,22 +125,40 @@ function drawNode(ctx, n, now) {
 function drawPlayer(ctx, w, now) {
   const p = w.player;
   const moved = Math.hypot(p.x - lastPX, p.y - lastPY) > 0.2;
-  if (moved) playerWalk += 0.28;
   lastPX = p.x; lastPY = p.y;
   ctx.save();
   ctx.translate(p.x, p.y);
   ctx.fillStyle = 'rgba(10,14,10,0.3)';
   ctx.beginPath(); ctx.ellipse(0, 14, 13, 4.6, 0, 0, Math.PI * 2); ctx.fill();
+  // Wading reads on the water itself: a small ring walks with your feet.
+  if (p.y > 1245) {
+    ctx.strokeStyle = 'rgba(207,228,234,0.55)'; ctx.lineWidth = 1.6;
+    const rr = 10 + Math.sin(p.walkPhase * 2) * 2.4;
+    ctx.beginPath(); ctx.ellipse(0, 13, rr, rr * 0.36, 0, 0, Math.PI * 2); ctx.stroke();
+  }
   const hurt = p.hurtT > 0.6;
-  // The jab is a lunge, not a growing stick: hips and shoulders drive toward
-  // the locked aim, the front foot plants, the spear follows the body.
+  // The whole body rides the step: a 1–2 px bob on the distance-driven phase.
+  const bobY = moved ? -Math.abs(Math.sin(p.walkPhase)) * 1.7 : 0;
+  ctx.translate(0, bobY);
+  // The jab has a shape now: a short wind-up back, a fast drive, a slower
+  // return — and the body follows the spear through all three.
   const jabbing = p.jabT > 0;
   const jabA = jabbing && p.jabA !== undefined ? p.jabA : p.aimA;
-  const lunge = jabbing ? Math.sin(Math.min(1, (0.45 - p.jabT) / 0.3) * Math.PI) * 5.5 : 0;
-  if (lunge > 0.2) ctx.translate(Math.cos(jabA) * lunge, Math.sin(jabA) * lunge * 0.5);
+  let lunge = 0;
+  if (jabbing) {
+    const t = 0.45 - p.jabT;
+    lunge = t < 0.08 ? -3 * (t / 0.08) : t < 0.21 ? -3 + (t - 0.08) / 0.13 * 8.5 : Math.max(0, 5.5 - (t - 0.21) / 0.24 * 5.5);
+  }
+  if (Math.abs(lunge) > 0.2) ctx.translate(Math.cos(jabA) * lunge, Math.sin(jabA) * lunge * 0.5);
+  // Gathering bends you to the work: shoulders down toward the plant.
+  const gathering = !!p.gatherNode;
+  if (gathering) {
+    const ga = Math.atan2(p.gatherNode.y - p.y, p.gatherNode.x - p.x);
+    ctx.translate(Math.cos(ga) * 2.2, 1.8 + Math.abs(Math.sin(ga)) * 1.2);
+  }
   // Legs.
   ctx.strokeStyle = '#3d4450'; ctx.lineWidth = 5; ctx.lineCap = 'round';
-  const lp = moved ? Math.sin(playerWalk) * 6 : 0;
+  const lp = moved ? Math.sin(p.walkPhase) * 6 : 0;
   ctx.beginPath(); ctx.moveTo(-3, 2); ctx.lineTo(-3 + lp, 13); ctx.moveTo(3, 2); ctx.lineTo(3 - lp, 13); ctx.stroke();
   // Body: brick-red seed-keeper jacket.
   ctx.fillStyle = hurt ? '#e8e2d4' : '#b4502f';
@@ -151,7 +177,7 @@ function drawPlayer(ctx, w, now) {
   const a = jabA;
   ctx.strokeStyle = '#d9a877'; ctx.lineWidth = 4;
   ctx.beginPath(); ctx.moveTo(3, -8); ctx.lineTo(3 + Math.cos(a) * 9, -8 + Math.sin(a) * 9); ctx.stroke();
-  const jab = lunge * 2.6;
+  const jab = lunge * 1.9;
   ctx.strokeStyle = '#a98f56'; ctx.lineWidth = 3;
   const sx = 3 + Math.cos(a) * (10 + jab), sy = -8 + Math.sin(a) * (10 + jab);
   ctx.beginPath(); ctx.moveTo(3, -8); ctx.lineTo(sx + Math.cos(a) * 15, sy + Math.sin(a) * 15); ctx.stroke();
@@ -160,6 +186,23 @@ function drawPlayer(ctx, w, now) {
   const tx = sx + Math.cos(a) * 19, ty = sy + Math.sin(a) * 19;
   ctx.moveTo(tx, ty); ctx.lineTo(tx - Math.cos(a - 0.4) * 7, ty - Math.sin(a - 0.4) * 7); ctx.lineTo(tx - Math.cos(a + 0.4) * 7, ty - Math.sin(a + 0.4) * 7);
   ctx.closePath(); ctx.fill();
+  // The free arm works too: it swings against the legs, reaches for the
+  // plant while gathering, and offers the food when feeding.
+  ctx.strokeStyle = '#d9a877'; ctx.lineWidth = 3.6;
+  if (gathering) {
+    const ga = Math.atan2(p.gatherNode.y - p.y, p.gatherNode.x - p.x);
+    const hx = -2 + Math.cos(ga) * 12, hy = -6 + Math.sin(ga) * 10 + 2;
+    ctx.beginPath(); ctx.moveTo(-2, -8); ctx.lineTo(hx, hy); ctx.stroke();
+    ctx.fillStyle = '#93b25e';
+    ctx.beginPath(); ctx.arc(hx, hy, 2.2, 0, Math.PI * 2); ctx.fill();
+  } else if (p.feedT > 0) {
+    const hx = 2 + Math.cos(p.feedA) * 13, hy = -7 + Math.sin(p.feedA) * 11;
+    ctx.beginPath(); ctx.moveTo(2, -8); ctx.lineTo(hx, hy); ctx.stroke();
+    ctx.fillStyle = '#c93a2a';
+    ctx.beginPath(); ctx.arc(hx, hy, 2.8, 0, Math.PI * 2); ctx.fill();
+  } else if (moved) {
+    ctx.beginPath(); ctx.moveTo(-3, -8); ctx.lineTo(-3 - lp * 0.8, -1); ctx.stroke();
+  }
   // Gathering: a ring that fills — the verb must read at a glance.
   if (p.gatherNode) {
     ctx.strokeStyle = '#f4c64e'; ctx.lineWidth = 3.4;
@@ -172,17 +215,29 @@ function drawStalker(ctx, s, now) {
   ctx.save();
   ctx.translate(s.x, s.y);
   if (s.state === 'tele') ctx.translate((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2);
+  if (s.state === 'stagger') ctx.translate(Math.sin(now / 25) * 2 * Math.min(1, s.t), 0); // the hit still rings through it
   ctx.scale(s.face || 1, 1);
+  if (s.state === 'lunge') ctx.scale(1.13, 0.94); // the whole body commits to the leap
   ctx.fillStyle = 'rgba(10,10,14,0.35)';
   ctx.beginPath(); ctx.ellipse(0, 10, 30, 6, 0, 0, Math.PI * 2); ctx.fill();
-  const crouch = s.state === 'tele' ? 3 : 0;
+  const crouch = s.state === 'tele' ? 4.5 : s.state === 'stalk' ? 1.5 : 0;
   ctx.fillStyle = '#2f3542';
   ctx.beginPath(); ctx.ellipse(0, 0 + crouch, 30, 10.5, 0, 0, Math.PI * 2); ctx.fill();
   ctx.beginPath(); ctx.ellipse(24, -3 + crouch, 12, 7.6, 0, 0, Math.PI * 2); ctx.fill(); // head
   ctx.strokeStyle = '#2f3542'; ctx.lineWidth = 4;
   ctx.beginPath(); ctx.moveTo(-28, 0); ctx.quadraticCurveTo(-44, -4, -50, 3 + Math.sin(now / 300) * 2); ctx.stroke(); // tail
+  // Four legs that actually travel: pairs alternate while it stalks or
+  // lunges, brace wide in the telegraph, and fold when it reels.
   ctx.lineWidth = 4.4;
-  for (const lx of [-16, 12]) { ctx.beginPath(); ctx.moveTo(lx, 7); ctx.lineTo(lx + 3, 14); ctx.stroke(); }
+  const moving = s.state === 'stalk' || s.state === 'lunge';
+  const ph = now / (s.state === 'lunge' ? 55 : 95);
+  [-17, -5, 7, 19].forEach((lx, i) => {
+    let fx = lx + 3, fy = 14;
+    if (moving) fx = lx + Math.sin(ph + (i % 2) * Math.PI) * 5;
+    else if (s.state === 'tele') { fx = lx + (i < 2 ? -3 : 4); fy = 15; }
+    else if (s.state === 'stagger') { fx = lx + (i % 2 ? 3 : -2); }
+    ctx.beginPath(); ctx.moveTo(lx, 7); ctx.lineTo(fx, fy); ctx.stroke();
+  });
   // The tell: coral eyes. In stalk they are all you see of it.
   const eyeGlow = s.state === 'stalk' ? 0.75 : 1;
   ctx.fillStyle = `rgba(255,83,100,${eyeGlow})`;
@@ -319,7 +374,13 @@ export function drawWorld(ctx, w, now) {
   const sway = now / 600;
   for (const cl of clumps) {
     if (cl.x < cam.x - 30 || cl.x > cam.x + VIEW_W + 30 || cl.y < cam.y - 50 || cl.y > cam.y + VIEW_H + 20) continue;
-    drawClump(ctx, cl, sway);
+    // Grass answers a body passing through it — a bend away, then back.
+    let bend = 0;
+    const pd = Math.hypot(cl.x - w.player.x, cl.y - w.player.y);
+    if (pd < 46) bend = Math.sign(cl.x - w.player.x || 1) * (1 - pd / 46) * 7;
+    const cd = Math.hypot(cl.x - w.creature.x, cl.y - w.creature.y);
+    if (cd < 100) bend = Math.sign(cl.x - w.creature.x || 1) * (1 - cd / 100) * 5;
+    drawClump(ctx, cl, sway, bend);
   }
   ctx.fillStyle = '#d9d3e8';
   for (const f of flowers) {

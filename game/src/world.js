@@ -64,9 +64,11 @@ export function createWorld(seed = 7) {
     player: {
       x: 240, y: 800, face: 0, moveA: 0, health: 100, hunger: 100,
       gatherT: 0, gatherNode: null, jabT: 0, hurtT: 0, wetT: 0,
+      walkPhase: 0, feedT: 0, feedA: 0,
     },
     creature: createCreature(330, 730),
     frameRepaired: false,        // the cargo frame starts cracked — leg 1 is earned, not given
+    nightsSurvived: 0,           // the last crossing is a dawn road: one night must be lived first
     particles: [],
     hitstop: 0,
     inv: { food: 2, wood: 2, fiber: 1, resin: 0, cooked: 0 },
@@ -96,6 +98,7 @@ export function travelBlocker(w) {
   if (phaseAt(w) === 'night') return 'Too dark to travel — stalkers own the night paths';
   if (w.leg === 0 && !w.frameRepaired) return 'Frame cracked — REPAIR (8) with 2 wood first';
   if (w.leg === 1 && !w.modules.canopy) return 'The ridge crossing is exposed — build the Rain Canopy (3) first';
+  if (w.leg === 2 && w.nightsSurvived < 1) return 'The high crossing is a dawn road — hold camp here tonight first';
   if (w.leg === 2 && !(c.fedToday && c.condition >= 40)) return 'She will not climb unfed — FEED her (2) and mend her first';
   return null;
 }
@@ -157,6 +160,7 @@ export function tryFeed(w) {
   if (w.inv.food <= 0) { sfx.error(); toast(w, 'No food to give', false); return false; }
   w.inv.food--; c.condition = Math.min(100, c.condition + 22); c.fedToday = true;
   c.headMode = 'eat'; c.headT = 1.6;
+  w.player.feedT = 0.8; w.player.feedA = Math.atan2(h.y - w.player.y, h.x - w.player.x); // your arm reaches as hers lowers
   c.lookX = w.player.x >= c.x ? 1 : -1;
   w.stats.fed++; sfx.feed(); toast(w, 'Hollowback eats from your hand');
   return true;
@@ -246,6 +250,7 @@ export function updateWorld(w, input, dt) {
   w.t += dt;
   if (w.t >= CYCLE) {
     w.t -= CYCLE; w.day++;
+    w.nightsSurvived++; // dawn: a whole night was lived through, wherever it was spent
     c.fedToday = false;
     for (const n of w.nodes) n.amount = n.max; // the valley regrows overnight
     w.weather = w.day === 2 || w.day === 4 ? 'rain' : 'clear';
@@ -275,8 +280,10 @@ export function updateWorld(w, input, dt) {
     p.x = Math.max(30, Math.min(WORLD_W - 30, p.x + mvx / ml * speed * dt));
     p.y = Math.max(60, Math.min(1300, p.y + mvy / ml * speed * dt)); // the channel is too deep past the shallows
     p.moveA = Math.atan2(mvy, mvx);
+    p.walkPhase += speed * dt * 0.055; // step rhythm follows distance, never the frame rate
     if (Math.abs(mvx) > 0.1) p.face = mvx > 0 ? 1 : -1;
   }
+  if (p.feedT > 0) p.feedT -= dt;
   p.aimA = Math.atan2(input.aimY - p.y, input.aimX - p.x);
 
   // Gathering: hold E beside a node.
@@ -295,6 +302,9 @@ export function updateWorld(w, input, dt) {
         p.gatherT = 0;
         if (carried(w) < capacity(w)) {
           best.amount--; w.inv[best.kind]++; w.stats.gathered++; sfx.gather();
+          best.shakeT = 0.45; // the plant answers being picked: a shake and a scatter of bits
+          const cols = { food: '#c93a2a', wood: '#a98f56', fiber: '#93b25e', resin: '#e09a2b' };
+          for (let i = 0; i < 5; i++) w.particles.push({ x: best.x, y: best.y - 10, vx: (Math.random() - 0.5) * 70, vy: -30 - Math.random() * 50, t: 0, life: 0.5, col: cols[best.kind] });
           toast(w, `+1 ${best.kind.toUpperCase()}`, true);
         } else { sfx.error(); toast(w, 'Hands full — a Cargo Basket carries more', false); }
       }
@@ -307,7 +317,7 @@ export function updateWorld(w, input, dt) {
   if (input.jab && p.jabT <= 0) {
     p.jabT = 0.45; p.jabA = p.aimA; p.jabId = (p.jabId || 0) + 1; sfx.jab();
   }
-  if (p.jabT > 0.28) { // contact phase: the first swing of the extension
+  if (p.jabT > 0.24 && p.jabT <= 0.37) { // contact phase: after the 80 ms wind-up, before recovery
     for (const s of w.stalkers) {
       if (s.lastJab === p.jabId || s.state === 'flee' || s.state === 'eat') continue;
       const dx = s.x - p.x, dy = s.y - p.y;
@@ -362,6 +372,9 @@ export function updateWorld(w, input, dt) {
     if (dist < 26) {
       w.leg++; c.state = phase === 'night' ? 'down' : 'rest'; c.walking = false;
       toast(w, `Reached ${target.name}`);
+      if (w.leg === 2 && w.nightsSurvived < 1) {
+        w.banner = { text: 'GLASS RIDGE FOOT', sub: 'The high crossing is a dawn road. Hold this camp tonight — prepare, eat, keep her safe.', t: 6 };
+      }
       if (w.leg >= REST_POINTS.length - 1) { endRun(w, true, 'You reached the Glasshouse — together.'); return; }
     }
   } else if (phase === 'night' && c.state === 'rest') c.state = 'down';
@@ -370,7 +383,8 @@ export function updateWorld(w, input, dt) {
   if (c.state !== 'walk') {
     c.condition = Math.max(0, Math.min(100, c.condition + (c.fedToday ? 0.55 : -0.16) * dt));
   }
-  updateCreature(c, dt, p);
+  updateCreature(c, dt, p, w.particles);
+  for (const n of w.nodes) if (n.shakeT > 0) n.shakeT -= dt;
 
   // Baits decay.
   for (const b of w.baits) b.t -= dt;

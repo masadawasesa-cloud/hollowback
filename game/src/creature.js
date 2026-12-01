@@ -21,6 +21,9 @@ export function createCreature(x, y) {
     downSmooth: 0,           // eased body-lower for lying down (never a pose swap)
     headDropSmooth: 4,       // eased head height by behaviour
     px: x, py: y,            // last position, for velocity
+    dipT: 0, settleT: 0,     // body dip as a tripod plants; the settle after stopping
+    lean: 0, walkT: 0,       // forward lean that arrives a beat after the first step
+    bobNow: 0, cargoLag: 0, wasWalking: false,
   };
 }
 
@@ -42,15 +45,31 @@ function initPlants(c) {
   }
 }
 
-export function updateCreature(c, dt, player) {
+export function updateCreature(c, dt, player, fx) {
   // Gait phase follows distance, so feet never slide.
   if (c.walking) c.gait += dt * (c.speed / 26);
   c.sway += ((c.walking ? Math.sin(c.gait * 2) * 0.045 : 0) - c.sway) * Math.min(1, dt * 5);
 
+  // Weight, felt in small arrivals: the body dips as a tripod plants, settles
+  // a breath after stopping, leans into the first steps, and the cargo rides
+  // a half-beat behind the body that carries it.
+  if (c.dipT > 0) c.dipT -= dt;
+  if (c.settleT > 0) c.settleT -= dt;
+  if (c.wasWalking && !c.walking) c.settleT = 0.35;
+  c.wasWalking = c.walking;
+  c.walkT = c.walking ? c.walkT + dt : 0;
+  const leanTarget = c.walking ? Math.min(1, Math.max(0, (c.walkT - 0.15) / 0.45)) * 0.05 : 0;
+  c.lean += (leanTarget - c.lean) * Math.min(1, dt * 4);
+  c.bobNow = c.walking ? Math.abs(Math.sin(c.gait)) * -3 : 0;
+  c.cargoLag += (c.bobNow - (c.cargoLag || 0)) * Math.min(1, dt * 6);
+
   // Eased pose changes: the body sinks into rest and rises out of it, the head
   // lowers into eating — weight is sold by things arriving a beat apart.
   c.downSmooth += ((c.state === 'down' ? 13 : 0) - c.downSmooth) * Math.min(1, dt * 3.2);
-  const headTarget = c.headMode === 'eat' ? 22 : c.headMode === 'sleep' ? 26 : c.headMode === 'alert' ? -4 : 4;
+  // Condition shows in the head before it shows in any bar: upright and easy
+  // when she is well, sagging as she wears down.
+  const sag = c.condition < 35 ? 9 : c.condition < 60 ? 4 : 0;
+  const headTarget = c.headMode === 'eat' ? 22 : c.headMode === 'sleep' ? 26 : c.headMode === 'alert' ? -4 : 4 + sag;
   c.headDropSmooth += (headTarget - c.headDropSmooth) * Math.min(1, dt * 5);
 
   // Foot planting: a planted foot stays where it landed while the body travels
@@ -69,12 +88,20 @@ export function updateCreature(c, dt, player) {
   for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
     const key = side + ',' + i;
     const pl = c.plants[key];
-    if (pl.t < 1) { // mid-step: arc to the target
-      pl.t = Math.min(1, pl.t + dt / 0.17);
+    if (pl.t < 1) { // mid-step: arc to the target; tired legs step slower
+      const stepDur = 0.17 + (c.condition < 50 ? (50 - c.condition) / 50 * 0.09 : 0);
+      pl.t = Math.min(1, pl.t + dt / stepDur);
       const e = pl.t;
       pl.x = pl.sx + (pl.tx - pl.sx) * e;
       pl.y = pl.sy + (pl.ty - pl.sy) * e;
       pl.lift = Math.sin(e * Math.PI) * 11;
+      if (pl.t >= 1) { // the foot lands: the body dips over it, the ground answers
+        c.dipT = 0.16;
+        if (fx && c.walking) {
+          const wet = pl.y > 1245;
+          for (let k = 0; k < 2; k++) fx.push({ x: pl.x, y: pl.y, vx: (Math.random() - 0.5) * 36, vy: -14 - Math.random() * 22, t: 0, life: 0.38, col: wet ? '#cfe4ea' : '#cbb98a' });
+        }
+      }
       continue;
     }
     pl.lift = 0;
@@ -201,6 +228,9 @@ export function drawCreature(ctx, c, modules) {
   const breathe = c.state === 'down' ? Math.sin(performance.now() / 900) * 0.02 : Math.sin(performance.now() / 620) * 0.012;
   const bob = c.walking ? Math.abs(Math.sin(c.gait)) * -3 : 0;
   const downShift = c.downSmooth;
+  const dipY = c.dipT > 0 ? Math.sin((c.dipT / 0.16) * Math.PI) * 1.7 : 0;
+  const settleY = c.settleT > 0 ? Math.sin((c.settleT / 0.35) * Math.PI) * 1.1 : 0;
+  const rideY = bob + downShift + dipY + settleY;
 
   ctx.save();
   ctx.translate(c.x, c.y);
@@ -210,11 +240,12 @@ export function drawCreature(ctx, c, modules) {
   ctx.scale(c.dir, 1);
 
   // Far legs (darker, slimmer), then body, then near legs — feet planted,
-  // hips riding the body's bob and sink.
-  for (let i = 0; i < 3; i++) drawLeg(ctx, c, -1, i, true, bob + downShift);
+  // hips riding the body's bob, dip and sink.
+  for (let i = 0; i < 3; i++) drawLeg(ctx, c, -1, i, true, rideY);
 
   ctx.save();
-  ctx.translate(0, bob + downShift);
+  ctx.translate(0, rideY);
+  ctx.rotate(c.lean || 0);
   ctx.scale(1, 1 + breathe);
 
   // Tail tuft.
@@ -250,7 +281,11 @@ export function drawCreature(ctx, c, modules) {
   ctx.moveTo(-50, -30); ctx.lineTo(32, -30);
   ctx.stroke();
 
+  // The load rides a half-beat behind the body: sway the modules by the lag.
+  ctx.save();
+  ctx.translate(0, ((c.cargoLag || 0) - (c.bobNow || 0)) * 0.7);
   drawModules(ctx, c, modules);
+  ctx.restore();
 
   // Neck + head. Head height eases between behaviours: alert high, eat/sleep low.
   const headDrop = c.headDropSmooth;
@@ -297,12 +332,12 @@ export function drawCreature(ctx, c, modules) {
   ctx.restore(); // body block
 
   // Near legs, in front of the belly, feet still planted in the world.
-  for (let i = 0; i < 3; i++) drawLeg(ctx, c, 1, i, false, bob + downShift);
+  for (let i = 0; i < 3; i++) drawLeg(ctx, c, 1, i, false, rideY);
 
   ctx.restore();
 
   // World-space lamp anchor for the light pass.
   if (c.lampX !== null && c.lampX !== undefined) {
-    c.lampWorld = { x: c.x + c.lampX * c.dir, y: c.y + bob + downShift + c.lampY };
+    c.lampWorld = { x: c.x + c.lampX * c.dir, y: c.y + rideY + c.lampY };
   } else c.lampWorld = null;
 }

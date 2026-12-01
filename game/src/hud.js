@@ -55,6 +55,7 @@ export function layoutActions(w) {
     : blocker.includes('REPAIR') ? 'needs REPAIR'
     : blocker.includes('Canopy') ? 'needs CANOPY'
     : blocker.includes('FEED') ? 'feed her first'
+    : blocker.includes('dawn road') ? 'hold camp tonight'
     : blocker.includes('dark') ? 'too dark'
     : blocker.includes('walking') ? 'walking…' : 'arrived';
   const hp = headPos(w);
