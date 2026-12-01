@@ -1,0 +1,386 @@
+// world.js — the Reed Basin simulation: one valley, three rest points and a
+// glasshouse; four resources that each answer more than one problem; a day/night
+// rhythm that changes what is safe; rain that punishes an unroofed home; and the
+// Reedstalker, which hunts by sound and smell at night. Pure state + step
+// functions — rendering and input live elsewhere.
+
+import { createCreature, updateCreature } from './creature.js';
+import { sfx, setRain } from './audio.js';
+
+export const WORLD_W = 2600;
+export const WORLD_H = 1500;
+export const DAY_SECONDS = 150;
+export const NIGHT_SECONDS = 80;
+export const CYCLE = DAY_SECONDS + NIGHT_SECONDS;
+
+export const REST_POINTS = [
+  { x: 300, y: 760, name: 'Reed Basin Camp' },
+  { x: 1010, y: 590, name: 'Broken Orchard' },
+  { x: 1720, y: 850, name: 'Glass Ridge Foot' },
+  { x: 2400, y: 700, name: 'The Glasshouse' },
+];
+
+export const COSTS = {
+  canopy: { wood: 4, fiber: 2 },
+  rack: { wood: 3, fiber: 2 },
+  basket: { wood: 3, fiber: 3 },
+  guard: { wood: 4, resin: 2 },
+  coat: { resin: 2 },
+  repair: { wood: 2 },
+};
+
+// Small deterministic RNG so the valley is the same valley every run.
+export function lcg(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
+
+const NODE_KINDS = ['food', 'wood', 'fiber', 'resin'];
+
+export function createWorld(seed = 7) {
+  const rnd = lcg(seed);
+  const nodes = [];
+  // Resource nodes clustered in loose groves, denser near the path, some far
+  // enough that fetching them is a real decision against the daylight.
+  const groves = [
+    { x: 430, y: 560, r: 190 }, { x: 620, y: 980, r: 200 }, { x: 880, y: 380, r: 180 },
+    { x: 1180, y: 830, r: 210 }, { x: 1420, y: 480, r: 200 }, { x: 1560, y: 1080, r: 190 },
+    { x: 1900, y: 560, r: 200 }, { x: 2050, y: 1020, r: 210 }, { x: 2280, y: 880, r: 170 },
+  ];
+  for (const g of groves) {
+    const kinds = [...NODE_KINDS].sort(() => rnd() - 0.5);
+    for (let i = 0; i < 4; i++) {
+      const a = rnd() * Math.PI * 2, d = 30 + rnd() * g.r;
+      nodes.push({
+        kind: kinds[i], x: g.x + Math.cos(a) * d, y: g.y + Math.sin(a) * d * 0.8,
+        amount: 2 + Math.floor(rnd() * 2), max: 3, seed: rnd() * 10,
+      });
+    }
+  }
+  const w = {
+    t: 20,                       // time inside the current cycle (starts mid-morning)
+    day: 1,
+    weather: 'clear',            // day 2 rains; the forecast is announced at dawn
+    player: {
+      x: 240, y: 800, face: 0, moveA: 0, health: 100, hunger: 100,
+      gatherT: 0, gatherNode: null, jabT: 0, hurtT: 0, wetT: 0,
+    },
+    creature: createCreature(330, 730),
+    inv: { food: 2, wood: 2, fiber: 1, resin: 0, cooked: 0 },
+    modules: { canopy: false, rack: false, basket: false, guard: false, coated: false },
+    leg: 0,                      // which rest point the creature is based at
+    nodes, stalkers: [], baits: [],
+    flareT: 0, cookSmokeT: 0,
+    banner: { text: 'DAY 1 — REED BASIN', sub: 'Cross to the Broken Orchard before nightfall.', t: 5 },
+    toast: null,
+    stats: { gathered: 0, built: 0, fed: 0, repelled: 0, travelled: 0 },
+    over: null,                  // { win, cause } once the run ends
+    stalkerTimer: 14,
+    msg: '',
+  };
+  w.creature.state = 'rest';
+  return w;
+}
+
+export function phaseAt(w) {
+  const t = w.t % CYCLE;
+  if (t < 50) return 'morning';
+  if (t < 100) return 'midday';
+  if (t < DAY_SECONDS) return 'dusk';
+  return 'night';
+}
+
+// 0 in full day, 1 in deep night — smooth shoulders at dawn and dusk.
+export function darknessAt(w) {
+  const t = w.t % CYCLE;
+  if (t < DAY_SECONDS - 25) return 0;
+  if (t < DAY_SECONDS) return (t - (DAY_SECONDS - 25)) / 25 * 0.85;
+  if (t < CYCLE - 20) return 0.85 + Math.sin((t - DAY_SECONDS) / NIGHT_SECONDS * Math.PI) * 0.15;
+  return 1 - (t - (CYCLE - 20)) / 20;
+}
+
+export function capacity(w) { return 12 + (w.modules.basket ? 8 : 0); }
+export function carried(w) { return w.inv.food + w.inv.cooked + w.inv.wood + w.inv.fiber + w.inv.resin; }
+export function nearCreature(w, d = 140) {
+  const c = w.creature;
+  return Math.hypot(w.player.x - c.x, w.player.y - c.y) < d;
+}
+
+function toast(w, text, good = true) { w.toast = { text, t: 2.4, good }; }
+function canAfford(w, cost) { return Object.entries(cost).every(([k, v]) => w.inv[k] >= v); }
+function pay(w, cost) { for (const [k, v] of Object.entries(cost)) w.inv[k] -= v; }
+
+// ---- player actions (the decision web: every resource answers 2+ problems) ----
+
+export function tryEat(w) {
+  const p = w.player;
+  if (w.inv.cooked > 0) { w.inv.cooked--; p.hunger = Math.min(100, p.hunger + 60); sfx.eat(); toast(w, 'Cooked meal — hunger restored'); return true; }
+  if (w.inv.food > 0) { w.inv.food--; p.hunger = Math.min(100, p.hunger + 34); sfx.eat(); toast(w, 'You eat — hunger restored'); return true; }
+  sfx.error(); toast(w, 'No food — gather berries first', false); return false;
+}
+
+export function tryFeed(w) {
+  const c = w.creature;
+  if (!nearCreature(w)) { sfx.error(); toast(w, 'Too far from Hollowback', false); return false; }
+  if (w.inv.food <= 0) { sfx.error(); toast(w, 'No food to give', false); return false; }
+  w.inv.food--; c.condition = Math.min(100, c.condition + 22); c.fedToday = true;
+  c.headMode = 'eat'; c.headT = 1.6;
+  w.stats.fed++; sfx.feed(); toast(w, 'Hollowback eats from your hand');
+  return true;
+}
+
+export function tryBuild(w, kind) {
+  const c = w.creature;
+  if (!nearCreature(w)) { sfx.error(); toast(w, 'Build at the cargo frame — stand by Hollowback', false); return false; }
+  if (kind === 'coat') {
+    if (!w.modules.canopy) { sfx.error(); toast(w, 'Needs the Rain Canopy first', false); return false; }
+    if (w.modules.coated) { sfx.error(); toast(w, 'Canopy already resin-coated', false); return false; }
+  } else if (w.modules[kind]) { sfx.error(); toast(w, 'Already built', false); return false; }
+  const cost = COSTS[kind];
+  if (!canAfford(w, cost)) { sfx.error(); toast(w, `Not enough: needs ${Object.entries(cost).map(([k, v]) => `${v} ${k}`).join(' + ')}`, false); return false; }
+  pay(w, cost);
+  if (kind === 'coat') w.modules.coated = true; else w.modules[kind] = true;
+  w.stats.built++; sfx.build();
+  toast(w, kind === 'coat' ? 'Canopy sealed with resin — rain will shed off' : `Built: ${{ canopy: 'Rain Canopy', rack: 'Cooking Rack', basket: 'Cargo Basket', guard: 'Side Guard' }[kind]}`);
+  return true;
+}
+
+export function tryRepair(w) {
+  if (!nearCreature(w)) { sfx.error(); toast(w, 'Stand by Hollowback to repair', false); return false; }
+  if (!canAfford(w, COSTS.repair)) { sfx.error(); toast(w, 'Repair needs 2 wood', false); return false; }
+  pay(w, COSTS.repair);
+  w.creature.condition = Math.min(100, w.creature.condition + 18);
+  sfx.build(); toast(w, 'Frame mended — Hollowback steadier');
+  return true;
+}
+
+export function tryCook(w) {
+  if (!w.modules.rack) { sfx.error(); toast(w, 'Build the Cooking Rack first', false); return false; }
+  if (!nearCreature(w)) { sfx.error(); toast(w, 'Cook at the rack on Hollowback', false); return false; }
+  if (w.inv.food < 1 || w.inv.wood < 1) { sfx.error(); toast(w, 'Cooking needs 1 food + 1 wood', false); return false; }
+  w.inv.food--; w.inv.wood--; w.inv.cooked++;
+  w.cookSmokeT = 20; // smoke draws stalkers after dark — a real trade-off
+  sfx.build(); toast(w, 'Cooked a meal (worth double) — mind the smoke tonight');
+  return true;
+}
+
+export function tryFlare(w) {
+  if (w.inv.resin < 1) { sfx.error(); toast(w, 'A flare needs 1 resin', false); return false; }
+  w.inv.resin--; w.flareT = 6; sfx.flare();
+  for (const s of w.stalkers) if (Math.hypot(s.x - w.player.x, s.y - w.player.y) < 340) { s.state = 'flee'; s.fleeT = 2; w.stats.repelled++; }
+  toast(w, 'Flare lit — the dark backs off');
+  return true;
+}
+
+export function tryBandage(w) {
+  if (w.inv.fiber < 1) { sfx.error(); toast(w, 'A bandage needs 1 fiber', false); return false; }
+  w.inv.fiber--; w.player.health = Math.min(100, w.player.health + 30);
+  sfx.eat(); toast(w, 'Bound your wounds');
+  return true;
+}
+
+export function tryBait(w) {
+  if (w.inv.food < 1) { sfx.error(); toast(w, 'Bait needs 1 food', false); return false; }
+  w.inv.food--;
+  w.baits.push({ x: w.player.x, y: w.player.y + 10, t: 40 });
+  sfx.gather(); toast(w, 'Bait dropped — a stalker will choose it over you');
+  return true;
+}
+
+export function tryTravel(w) {
+  const c = w.creature;
+  if (!nearCreature(w, 170)) { sfx.error(); toast(w, 'Give the order beside Hollowback', false); return false; }
+  if (c.state === 'walk') { sfx.error(); toast(w, 'Already walking', false); return false; }
+  if (w.leg >= REST_POINTS.length - 1) { sfx.error(); toast(w, 'The glasshouse is here', false); return false; }
+  const ph = phaseAt(w);
+  if (ph === 'night') { sfx.error(); toast(w, 'Too dark to travel — stalkers own the night paths', false); return false; }
+  c.state = 'walk'; c.walking = true;
+  w.stats.travelled++;
+  sfx.feed(); toast(w, `Walking to ${REST_POINTS[w.leg + 1].name} — stay close`);
+  return true;
+}
+
+export function callCreature(w) {
+  const c = w.creature;
+  c.headMode = 'look'; c.headT = 1.8;
+}
+
+// ---- the step ----
+
+export function updateWorld(w, input, dt) {
+  if (w.over) return;
+  const p = w.player, c = w.creature;
+  w.t += dt;
+  if (w.t >= CYCLE) {
+    w.t -= CYCLE; w.day++;
+    c.fedToday = false;
+    for (const n of w.nodes) n.amount = n.max; // the valley regrows overnight
+    w.weather = w.day === 2 || w.day === 4 ? 'rain' : 'clear';
+    if (c.state !== 'walk') c.state = 'down';
+    if (w.day <= 3) {
+      w.banner = { text: `DAY ${w.day}`, sub: w.weather === 'rain' ? 'Rain today — an uncoated canopy leaks; resin seals it.' : w.day === 3 ? 'Last day — reach the Glasshouse.' : 'Cross to the next rest point before nightfall.', t: 5 };
+    } else {
+      w.banner = { text: 'DAY 4 — THE FOG THICKENS', sub: 'One last day. Hunger bites twice as hard.', t: 5 };
+    }
+    sfx.dawn();
+    if (w.day > 4) { endRun(w, false, 'The spore fog took the valley.'); return; }
+  }
+  const phase = phaseAt(w);
+  const dark = darknessAt(w);
+  setRain(w.weather === 'rain' && phase !== 'night' ? 1 : w.weather === 'rain' ? 0.4 : 0);
+  if (w.banner && (w.banner.t -= dt) <= 0) w.banner = null;
+  if (w.toast && (w.toast.t -= dt) <= 0) w.toast = null;
+  if (w.flareT > 0) w.flareT -= dt;
+  if (w.cookSmokeT > 0) w.cookSmokeT -= dt;
+
+  // Player movement.
+  const mvx = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  const mvy = (input.down ? 1 : 0) - (input.up ? 1 : 0);
+  const ml = Math.hypot(mvx, mvy) || 1;
+  const speed = 172;
+  if (mvx || mvy) {
+    p.x = Math.max(30, Math.min(WORLD_W - 30, p.x + mvx / ml * speed * dt));
+    p.y = Math.max(60, Math.min(WORLD_H - 30, p.y + mvy / ml * speed * dt));
+    p.moveA = Math.atan2(mvy, mvx);
+    if (Math.abs(mvx) > 0.1) p.face = mvx > 0 ? 1 : -1;
+  }
+  p.aimA = Math.atan2(input.aimY - p.y, input.aimX - p.x);
+
+  // Gathering: hold E beside a node.
+  p.gatherNode = null;
+  if (input.interact) {
+    let best = null, bd = 60;
+    for (const n of w.nodes) {
+      if (n.amount <= 0) continue;
+      const d = Math.hypot(n.x - p.x, n.y - p.y);
+      if (d < bd) { bd = d; best = n; }
+    }
+    if (best) {
+      p.gatherNode = best;
+      p.gatherT += dt;
+      if (p.gatherT >= 1.0) {
+        p.gatherT = 0;
+        if (carried(w) < capacity(w)) {
+          best.amount--; w.inv[best.kind]++; w.stats.gathered++; sfx.gather();
+          toast(w, `+1 ${best.kind.toUpperCase()}`, true);
+        } else { sfx.error(); toast(w, 'Hands full — a Cargo Basket carries more', false); }
+      }
+    } else p.gatherT = Math.max(0, p.gatherT - dt * 3);
+  } else p.gatherT = Math.max(0, p.gatherT - dt * 3);
+
+  // Spear jab.
+  if (p.jabT > 0) p.jabT -= dt;
+  if (input.jab && p.jabT <= 0) {
+    p.jabT = 0.45; sfx.jab();
+    for (const s of w.stalkers) {
+      if (Math.hypot(s.x - p.x, s.y - p.y) < 62 && s.state !== 'flee' && s.state !== 'eat') {
+        s.hits = (s.hits || 0) + 1;
+        if (s.hits >= 2) { s.dead = true; w.inv.food = Math.min(99, w.inv.food + 1); toast(w, 'Stalker down — its meat is food, if you are desperate'); }
+        else { s.state = 'flee'; s.fleeT = 1.6; }
+        w.stats.repelled++; sfx.hit();
+      }
+    }
+  }
+  if (p.hurtT > 0) p.hurtT -= dt;
+
+  // Needs. Hunger is the clock; health is the punishment.
+  const hungerRate = w.day >= 4 ? 100 / 150 : 100 / 300;
+  p.hunger = Math.max(0, p.hunger - hungerRate * dt);
+  if (p.hunger <= 0) p.health = Math.max(0, p.health - 2.2 * dt);
+  // Rain soaks the unprotected.
+  if (w.weather === 'rain') {
+    p.wetT += dt;
+    if (p.wetT > 7) p.health = Math.max(0, p.health - 0.5 * dt);
+    if (c.state !== 'walk' && !w.modules.canopy) c.condition = Math.max(0, c.condition - 0.55 * dt);
+  } else p.wetT = Math.max(0, p.wetT - dt * 2);
+
+  // Creature travel between rest points; it waits if you fall behind.
+  if (c.state === 'walk') {
+    const target = REST_POINTS[w.leg + 1];
+    const dx = target.x - c.x, dy = target.y - c.y;
+    const dist = Math.hypot(dx, dy);
+    const playerDist = Math.hypot(p.x - c.x, p.y - c.y);
+    c.speed = playerDist > 330 ? 0 : 47;
+    c.walking = c.speed > 0;
+    if (c.walking) {
+      c.x += dx / dist * c.speed * dt; c.y += dy / dist * c.speed * dt;
+      c.dir = dx >= 0 ? 1 : -1;
+      c.condition = Math.max(0, c.condition - 0.32 * dt);
+    }
+    if (dist < 26) {
+      w.leg++; c.state = phase === 'night' ? 'down' : 'rest'; c.walking = false;
+      toast(w, `Reached ${target.name}`);
+      if (w.leg >= REST_POINTS.length - 1) { endRun(w, true, 'You reached the Glasshouse — together.'); return; }
+    }
+  } else if (phase === 'night' && c.state === 'rest') c.state = 'down';
+  else if (phase !== 'night' && c.state === 'down') c.state = 'rest';
+  // A fed creature recovers a little at rest; a starved one fades.
+  if (c.state !== 'walk') {
+    c.condition = Math.max(0, Math.min(100, c.condition + (c.fedToday ? 0.55 : -0.16) * dt));
+  }
+  updateCreature(c, dt, p);
+
+  // Baits decay.
+  for (const b of w.baits) b.t -= dt;
+  w.baits = w.baits.filter(b => b.t > 0);
+
+  // Reedstalkers: night hunters with a readable tell.
+  const nightActive = dark > 0.5;
+  if (nightActive) {
+    w.stalkerTimer -= dt * (w.cookSmokeT > 0 ? 1.7 : 1);
+    if (w.stalkerTimer <= 0 && w.stalkers.length < 2) {
+      w.stalkerTimer = 24 + Math.random() * 8;
+      const a = Math.random() * Math.PI * 2;
+      const d = 330 + Math.random() * 120;
+      w.stalkers.push({
+        x: Math.max(40, Math.min(WORLD_W - 40, p.x + Math.cos(a) * d)),
+        y: Math.max(70, Math.min(WORLD_H - 40, p.y + Math.sin(a) * d)),
+        state: 'stalk', t: 2 + Math.random() * 2, hits: 0, fleeT: 0, face: 1,
+      });
+    }
+  }
+  for (const s of w.stalkers) {
+    s.t -= dt;
+    const dp = Math.hypot(p.x - s.x, p.y - s.y);
+    const dc = Math.hypot(c.x - s.x, c.y - s.y);
+    const bait = w.baits.find(b => Math.hypot(b.x - s.x, b.y - s.y) < 250);
+    if (s.state === 'stalk') {
+      const goal = bait || (dp < dc ? p : c);
+      const gd = Math.hypot(goal.x - s.x, goal.y - s.y);
+      if (gd > (bait ? 18 : 120)) { s.x += (goal.x - s.x) / gd * 34 * dt; s.y += (goal.y - s.y) / gd * 34 * dt; s.face = goal.x >= s.x ? 1 : -1; }
+      else if (bait) { s.state = 'eat'; s.t = 4; const i = w.baits.indexOf(bait); w.baits.splice(i, 1); }
+      else if (s.t <= 0) { s.state = 'tele'; s.t = 0.9; sfx.rustle(); if (nearCreature(w, 999)) { c.headMode = 'alert'; c.headT = 1.2; } }
+    } else if (s.state === 'tele') {
+      if (s.t <= 0) { s.state = 'lunge'; s.t = 0.55; const goal = dp < dc ? p : c; s.vx = (goal.x - s.x) / Math.max(1, Math.hypot(goal.x - s.x, goal.y - s.y)) * 330; s.vy = (goal.y - s.y) / Math.max(1, Math.hypot(goal.x - s.x, goal.y - s.y)) * 330; s.face = s.vx >= 0 ? 1 : -1; sfx.screech(); }
+    } else if (s.state === 'lunge') {
+      s.x += s.vx * dt; s.y += s.vy * dt;
+      if (dp < 30 && p.hurtT <= 0) {
+        p.health = Math.max(0, p.health - (w.modules.guard && nearCreature(w, 200) ? 11 : 16));
+        p.hurtT = 1.1; sfx.hurt(); toast(w, 'The Reedstalker raked you!', false);
+        s.state = 'flee'; s.fleeT = 1.8;
+      } else if (dc < 56) {
+        c.condition = Math.max(0, c.condition - (w.modules.guard ? 6 : 12));
+        sfx.hit(); toast(w, 'It slashed at Hollowback!', false);
+        s.state = 'flee'; s.fleeT = 1.8;
+      }
+      if (s.t <= 0 && s.state === 'lunge') { s.state = 'stalk'; s.t = 2.5; }
+    } else if (s.state === 'eat') {
+      if (s.t <= 0) s.dead = true; // fed and gone
+    } else if (s.state === 'flee') {
+      const away = Math.atan2(s.y - p.y, s.x - p.x);
+      s.x += Math.cos(away) * 150 * dt; s.y += Math.sin(away) * 150 * dt;
+      if ((s.fleeT -= dt) <= 0) s.dead = true;
+    }
+    if (w.flareT > 0 && s.state !== 'flee' && Math.hypot(s.x - p.x, s.y - p.y) < 340) { s.state = 'flee'; s.fleeT = 2; }
+  }
+  w.stalkers = w.stalkers.filter(s => !s.dead && s.x > -60 && s.x < WORLD_W + 60 && s.y > -60 && s.y < WORLD_H + 60);
+
+  // Endings.
+  if (p.health <= 0) endRun(w, false, p.hunger <= 0 ? 'Starvation took you within sight of shelter.' : 'Your wounds were too much for the valley.');
+  else if (c.condition <= 0) endRun(w, false, 'Hollowback can go no further. Neither of you reaches the Glasshouse.');
+}
+
+function endRun(w, win, cause) {
+  w.over = { win, cause };
+  if (win) sfx.win(); else sfx.lose();
+}
