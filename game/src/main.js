@@ -2,7 +2,7 @@
 // (title → play → end). All rules live in world.js; this file only moves
 // intent from the player's hands into the simulation and frames the result.
 
-import { createWorld, updateWorld, tryEat, tryFeed, tryBuild, tryRepair, tryCook, tryFlare, tryBandage, tryBait, tryTravel, callCreature } from './world.js';
+import { createWorld, updateWorld, tryEat, tryFeed, tryBuild, tryRepair, tryCook, tryFlare, tryBandage, tryBait, tryTravel, makeCamp, callCreature } from './world.js';
 import { drawWorld, cameraFor, VIEW_W, VIEW_H } from './render.js';
 import { drawHUD, drawTitle, drawEnd, drawPaused, layoutActions } from './hud.js';
 import { initAudio } from './audio.js';
@@ -44,14 +44,14 @@ function toLogical(e) {
 
 const ACTIONS = {
   eat: tryEat, feed: tryFeed, travel: tryTravel, cook: tryCook, flare: tryFlare,
-  bandage: tryBandage, bait: tryBait, repair: tryRepair,
+  bandage: tryBandage, bait: tryBait, repair: tryRepair, camp: makeCamp,
   canopy: w => tryBuild(w, 'canopy'), rack: w => tryBuild(w, 'rack'),
   basket: w => tryBuild(w, 'basket'), guard: w => tryBuild(w, 'guard'), coat: w => tryBuild(w, 'coat'),
 };
 const KEYMAP = {
   Digit1: 'eat', Digit2: 'feed', Digit3: 'canopy', Digit4: 'rack', Digit5: 'basket',
   Digit6: 'guard', Digit7: 'coat', Digit8: 'repair', Digit9: 'cook',
-  KeyF: 'flare', KeyB: 'bandage', KeyT: 'bait', KeyG: 'travel',
+  KeyF: 'flare', KeyB: 'bandage', KeyT: 'bait', KeyG: 'travel', KeyN: 'camp',
 };
 
 addEventListener('keydown', e => {
@@ -72,7 +72,7 @@ canvas.addEventListener('mousemove', e => { const p = toLogical(e); mouse.x = p.
 canvas.addEventListener('mousedown', e => {
   initAudio();
   const p = toLogical(e);
-  if (mode === 'play') {
+  if (mode === 'play' && !paused && !frozen) { // a paused world does not answer clicks
     for (const a of layoutActions(world)) {
       if (p.x >= a.x && p.x <= a.x + a.w && p.y >= a.y && p.y <= a.y + a.h) { ACTIONS[a.id](world); return; }
     }

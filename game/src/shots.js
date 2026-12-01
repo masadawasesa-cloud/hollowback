@@ -74,7 +74,7 @@ export function stageShot(name) {
   } else if (name === 'journey') {
     // Day 2 — a REAL rain day — after the first survived night: the last leg,
     // everything built, the glasshouse in sight. A state normal play reaches.
-    w.day = 2; w.t = 44; w.weather = 'rain'; w.leg = 2; w.nightsSurvived = 1;
+    w.day = 2; w.t = 44; w.weather = 'rain'; w.leg = 2; w.nightsSurvived = 1; w.frameRepaired = true;
     w.modules = { canopy: true, rack: true, basket: true, guard: true, coated: true };
     w.inv = { food: 4, wood: 2, fiber: 2, resin: 1, cooked: 1 };
     w.stats = { gathered: 21, built: 5, fed: 4, repelled: 2, travelled: 2 };

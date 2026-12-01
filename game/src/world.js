@@ -85,6 +85,7 @@ export function createWorld(seed = 7) {
   };
   w.creature.state = 'rest';
   w.creature.condition = 72; // the rescue left her hurt and the frame cracked
+  w.creature.hurtT = 0;      // after a slash she cannot rest-recover for a while
   return w;
 }
 
@@ -237,6 +238,21 @@ export function tryTravel(w) {
   return true;
 }
 
+// Make camp: the safe, empty hours after preparing are yours to spend or to
+// skip — but the night itself is never skipped. Time fast-forwards through
+// the real simulation, so hunger and condition pay for every hour waited.
+export function makeCamp(w) {
+  const target = DAY_SECONDS - 25; // duskfall: where the light starts to go
+  if (w.over || w.creature.state === 'walk' || phaseAt(w) === 'night' || w.t >= target) {
+    sfx.error(); toast(w, 'No safe hours left to spend', false); return false;
+  }
+  const idle = { up: false, down: false, left: false, right: false, interact: false, jab: false, aimX: w.player.x + 40, aimY: w.player.y };
+  let guard = 0;
+  while (w.t < target && !w.over && guard++ < 400) updateWorld(w, idle, 0.5);
+  if (!w.over) toast(w, 'You make camp and watch the light go — night is coming');
+  return true;
+}
+
 export function callCreature(w) {
   const c = w.creature;
   c.headMode = 'look'; c.headT = 1.8;
@@ -379,10 +395,15 @@ export function updateWorld(w, input, dt) {
     }
   } else if (phase === 'night' && c.state === 'rest') c.state = 'down';
   else if (phase !== 'night' && c.state === 'down') c.state = 'rest';
-  // A fed creature recovers a little at rest; a starved one fades.
+  // A fed creature recovers at rest; a starved one fades. But recovery is not
+  // armour: while she is hunted it crawls, and after a slash it stops until
+  // she has had quiet seconds — standing still through a night now costs.
   if (c.state !== 'walk') {
-    c.condition = Math.max(0, Math.min(100, c.condition + (c.fedToday ? 0.55 : -0.16) * dt));
+    const nightRate = phaseAt(w) === 'night' || w.stalkers.length > 0;
+    const regen = !c.fedToday ? -0.16 : c.hurtT > 0 ? 0 : nightRate ? 0.2 : 0.55;
+    c.condition = Math.max(0, Math.min(100, c.condition + regen * dt));
   }
+  if (c.hurtT > 0) c.hurtT -= dt;
   updateCreature(c, dt, p, w.particles);
   for (const n of w.nodes) if (n.shakeT > 0) n.shakeT -= dt;
 
@@ -426,6 +447,7 @@ export function updateWorld(w, input, dt) {
         s.state = 'flee'; s.fleeT = 1.8;
       } else if (dc < 56) {
         c.condition = Math.max(0, c.condition - (w.modules.guard ? 6 : 12));
+        c.hurtT = 8; // a wounded beast does not bounce back while you watch
         sfx.hit(); toast(w, 'It slashed at Hollowback!', false);
         s.state = 'flee'; s.fleeT = 1.8;
       }

@@ -150,6 +150,7 @@ function drawPlayer(ctx, w, now) {
     lunge = t < 0.08 ? -3 * (t / 0.08) : t < 0.21 ? -3 + (t - 0.08) / 0.13 * 8.5 : Math.max(0, 5.5 - (t - 0.21) / 0.24 * 5.5);
   }
   if (Math.abs(lunge) > 0.2) ctx.translate(Math.cos(jabA) * lunge, Math.sin(jabA) * lunge * 0.5);
+  if (jabbing) ctx.rotate(Math.sin(jabA) * 0.10); // the body's line backs the spear's direction
   // Gathering bends you to the work: shoulders down toward the plant.
   const gathering = !!p.gatherNode;
   if (gathering) {
@@ -218,11 +219,15 @@ function drawStalker(ctx, s, now) {
   if (s.state === 'stagger') ctx.translate(Math.sin(now / 25) * 2 * Math.min(1, s.t), 0); // the hit still rings through it
   ctx.scale(s.face || 1, 1);
   if (s.state === 'lunge') ctx.scale(1.13, 0.94); // the whole body commits to the leap
+  if (s.state === 'tele') ctx.scale(1.07, 0.92); // braced wide and low — a different silhouette from stalking
   ctx.fillStyle = 'rgba(10,10,14,0.35)';
   ctx.beginPath(); ctx.ellipse(0, 10, 30, 6, 0, 0, Math.PI * 2); ctx.fill();
   const crouch = s.state === 'tele' ? 4.5 : s.state === 'stalk' ? 1.5 : 0;
   ctx.fillStyle = '#2f3542';
   ctx.beginPath(); ctx.ellipse(0, 0 + crouch, 30, 10.5, 0, 0, Math.PI * 2); ctx.fill();
+  // The lamp catches its top line only — a rim of light, never an outline.
+  ctx.strokeStyle = 'rgba(196,208,224,0.30)'; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.ellipse(0, 0 + crouch, 30, 10.5, 0, Math.PI * 1.08, Math.PI * 1.72); ctx.stroke();
   ctx.beginPath(); ctx.ellipse(24, -3 + crouch, 12, 7.6, 0, 0, Math.PI * 2); ctx.fill(); // head
   ctx.strokeStyle = '#2f3542'; ctx.lineWidth = 4;
   ctx.beginPath(); ctx.moveTo(-28, 0); ctx.quadraticCurveTo(-44, -4, -50, 3 + Math.sin(now / 300) * 2); ctx.stroke(); // tail

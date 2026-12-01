@@ -4,7 +4,7 @@
 // verb, the key and the cost. If it matters, it is written on the screen.
 
 import { VIEW_W, VIEW_H } from './render.js';
-import { REST_POINTS, COSTS, phaseAt, capacity, carried, nearCreature, travelBlocker, headPos } from './world.js';
+import { REST_POINTS, COSTS, DAY_SECONDS, phaseAt, capacity, carried, nearCreature, travelBlocker, headPos } from './world.js';
 
 const PHASE_LABEL = { morning: 'MORNING', midday: 'MIDDAY', dusk: 'DUSK', night: 'NIGHT' };
 const CREATURE_STATE = { rest: 'RESTING', walk: 'WALKING', down: 'SLEEPING' };
@@ -61,10 +61,14 @@ export function layoutActions(w) {
   const hp = headPos(w);
   const atHead = Math.hypot(w.player.x - hp.x, w.player.y - hp.y) <= 95;
   const afford = cost => Object.entries(cost).every(([k, v]) => w.inv[k] >= v);
+  // Camp appears only while there are safe hours left to spend — the bar
+  // shows what the moment asks for, not everything at once.
+  const canCamp = phaseAt(w) !== 'night' && w.creature.state !== 'walk' && w.t < DAY_SECONDS - 25;
   const rowA = [
     { id: 'eat', key: '1', label: 'EAT', sub: w.inv.cooked > 0 ? 'cooked +60' : 'food +34', ok: w.inv.food + w.inv.cooked > 0 },
     { id: 'feed', key: '2', label: 'FEED', sub: atHead ? 'food → beast' : 'at her head', ok: w.inv.food > 0 && atHead },
     { id: 'travel', key: 'G', label: 'TRAVEL', sub: travelSub, ok: !blocker && nearCreature(w, 170) },
+    ...(canCamp ? [{ id: 'camp', key: 'N', label: 'MAKE CAMP', sub: 'wait for dusk', ok: true }] : []),
     { id: 'cook', key: '9', label: 'COOK', sub: '1F+1W → meal', ok: w.modules.rack && w.inv.food > 0 && w.inv.wood > 0 },
     { id: 'flare', key: 'F', label: 'FLARE', sub: '1 resin', ok: w.inv.resin > 0 },
     { id: 'bandage', key: 'B', label: 'BANDAGE', sub: '1 fiber +HP', ok: w.inv.fiber > 0 },
@@ -102,11 +106,11 @@ export function drawHUD(ctx, w, now) {
   bar(ctx, 22, 62, 176, 'HUNGER', p.hunger, '#e8a13a', p.hunger < 30 ? 'EAT SOON' : '');
   ctx.fillStyle = '#a8c46a';
   ctx.font = '800 11px system-ui, sans-serif';
-  ctx.fillText('HOLLOWBACK', 22, 108);
-  ctx.fillStyle = 'rgba(233,224,200,0.7)'; ctx.font = '600 9px system-ui, sans-serif'; ctx.textAlign = 'right';
-  ctx.fillText(`${CREATURE_STATE[c.state]}${c.fedToday ? ' · FED' : ' · NOT FED'}`, 198, 108);
-  ctx.textAlign = 'left';
-  bar(ctx, 22, 112, 176, '', c.condition, '#7d9b4a');
+  ctx.fillText('HOLLOWBACK', 22, 100);
+  // The state gets its own line — long states can no longer collide with the name.
+  ctx.fillStyle = 'rgba(233,224,200,0.7)'; ctx.font = '600 9px system-ui, sans-serif';
+  ctx.fillText(`${CREATURE_STATE[c.state]}${c.fedToday ? ' · FED' : ' · NOT FED'}`, 22, 113);
+  bar(ctx, 22, 119, 176, '', c.condition, '#7d9b4a');
 
   // Day dial.
   panel(ctx, VIEW_W / 2 - 92, 12, 184, 46);
