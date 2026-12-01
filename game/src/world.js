@@ -119,7 +119,7 @@ export function shelterLevel(w) {
 // she is wounded, she is standing still, and you are close enough to her head
 // that the hand drawn on her neck can honestly reach it. Care is a contact,
 // not an aura — step in, or it does not count.
-export const STEADY_R = 64;
+export const STEADY_R = 44;
 export function canSteady(w) {
   const c = w.creature;
   if (c.woundT <= 0 || c.state === 'walk') return false;

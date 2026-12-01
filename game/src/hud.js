@@ -187,7 +187,9 @@ export function drawHUD(ctx, w, now) {
     // The prompt reads the same predicate the simulation obeys — it never
     // promises care the rules would refuse.
     if (w.creature.state === 'walk') prompt = 'She must stop before you can steady her';
+    else if (p.steadying) prompt = 'Steadying her — release E to stop';
     else if (!canSteady(w)) prompt = 'Move closer to her head — steady her wound';
+    else if (p.steadyLatch) prompt = 'Release E, then hold again to steady her';
     else prompt = 'Hold E at her head — STEADY HER: the wound closes, but your spear rests';
   }
   else if (w.creature.state === 'walk') prompt = 'Stay close — Hollowback waits if you fall behind';

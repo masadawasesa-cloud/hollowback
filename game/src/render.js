@@ -4,7 +4,7 @@
 // Everything is culled to the camera; decorations are seeded once so the valley
 // is identical in every screenshot.
 
-import { WORLD_W, WORLD_H, REST_POINTS, phaseAt, darknessAt, lcg } from './world.js';
+import { WORLD_W, WORLD_H, REST_POINTS, phaseAt, darknessAt, lcg, headPos } from './world.js';
 import { drawCreature } from './creature.js';
 
 export const VIEW_W = 960;
@@ -243,7 +243,7 @@ function drawPlayer(ctx, w, now) {
   }
   if (Math.abs(lunge) > 0.2) ctx.translate(Math.cos(jabA) * lunge, Math.sin(jabA) * lunge * 0.5);
   if (jabbing) ctx.rotate(Math.sin(jabA) * 0.15); // the body's line backs the spear's direction
-  if (p.steadyT > 0) ctx.translate(0, 1.5); // staying with her lowers you to her
+  if (p.steadyT > 0) ctx.translate(Math.cos(p.feedA) * 3.5, 1.5 + Math.sin(p.feedA) * 1.2); // staying with her lowers you to her — and leans you in toward her head
   // The keeper's scarf streams against the facing — direction you can read
   // at thumbnail size, whichever way the body is working.
   const sDir = jabbing ? (Math.cos(jabA) >= 0 ? 1 : -1) : (p.face || 1);
@@ -320,8 +320,15 @@ function drawPlayer(ctx, w, now) {
   // plant while gathering, and offers the food when feeding.
   ctx.strokeStyle = '#d9a877'; ctx.lineWidth = 3.6;
   if (p.steadyT > 0) {
-    // The free hand rests on her neck and stays there — care, held.
-    const hx = 2 + Math.cos(p.feedA) * 14, hy = -7 + Math.sin(p.feedA) * 11;
+    // The free hand rests on her neck and stays there — care, held. It is
+    // drawn to the edge of her head nearest you, as far as an arm honestly
+    // reaches (at most 21 units past the shoulder): never a rubber arm
+    // faking a contact that is not there.
+    const hp = headPos(w);
+    const dx = hp.x - (p.x + 2), dy = hp.y - (p.y - 8);
+    const dist = Math.hypot(dx, dy) || 1;
+    const reach = Math.max(Math.min(dist - 13, 21), 6);
+    const hx = 2 + (dx / dist) * reach, hy = -8 + (dy / dist) * reach;
     ctx.beginPath(); ctx.moveTo(2, -8); ctx.lineTo(hx, hy); ctx.stroke();
     ctx.fillStyle = '#d9a877';
     ctx.beginPath(); ctx.arc(hx, hy, 2.6, 0, Math.PI * 2); ctx.fill();
@@ -620,8 +627,8 @@ export function drawWorld(ctx, w, now) {
   // While you steady her, the wound closes in the open: an amber ring over
   // her head, filling as the wound's remaining time drains away.
   if (w.creature.woundT > 0 && w.creature.woundMax > 0 && w.player.steadyT > 0) {
-    const c = w.creature;
-    const hx = c.x + 62 * c.dir, hy = c.y - 48;
+    const hp = headPos(w);
+    const hx = hp.x, hy = hp.y - 26;
     const frac = 1 - w.creature.woundT / w.creature.woundMax;
     ctx.strokeStyle = 'rgba(30,26,20,0.55)'; ctx.lineWidth = 4.4;
     ctx.beginPath(); ctx.arc(hx, hy, 11, 0, Math.PI * 2); ctx.stroke();
